@@ -1545,7 +1545,7 @@ void Chainstate::InvalidChainFound(CBlockIndex* pindexNew)
 
     LogPrintf("%s: invalid block=%s  height=%d  log2_trust=%.8g  moneysupply=%s  date=%s  moneysupply=%s\n", __func__,
       pindexNew->GetBlockHash().ToString(), pindexNew->nHeight,
-      log(pindexNew->nChainTrust.getdouble())/log(2.0), 
+      log(pindexNew->nChainTrust.getdouble())/log(2.0),
       FormatMoney(m_chain.Tip()->nMoneySupply),
       FormatISO8601DateTime(pindexNew->GetBlockTime()),
       FormatMoney(pindexNew->nMoneySupply));
@@ -2441,7 +2441,7 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
             pindex = pindex->pprev;
         }
         if (nUpgraded > 0)
-        {            
+        {
             warning_message = strprintf("%d of last 100 blocks have unexpected version", nUpgraded);
         }
     }
@@ -4917,15 +4917,39 @@ bool CheckBlockSignature(const CBlock& block)
 
     std::vector<std::vector<unsigned char>> vSolutions;
     const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+    TxoutType type = Solver(txout.scriptPubKey, vSolutions);
 
-    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
-        return false;
+    if (type == TxoutType::PUBKEY) {
+        const std::vector<unsigned char>& vchPubKey = vSolutions[0];
+        CPubKey key(vchPubKey);
+        if (block.vchBlockSig.empty())
+            return false;
+        return key.Verify(block.GetHash(), block.vchBlockSig);
+    } else if (type == TxoutType::WITNESS_V0_KEYHASH) {
+        const CScriptWitness& witness = block.IsProofOfStake()
+            ? block.vtx[1]->vin[0].scriptWitness
+            : block.vtx[0]->vin[0].scriptWitness;
+        if (witness.stack.size() < 2)
+            return false;
+        CPubKey pubkey(witness.stack[1]);
+        if (!pubkey.IsValid())
+            return false;
+        // Verify the pubkey from witness matches the hash in the scriptPubKey
+        if (vSolutions[0] != ToByteVector(pubkey.GetID()))
+            return false;
+        if (block.vchBlockSig.empty())
+            return false;
+        return pubkey.Verify(block.GetHash(), block.vchBlockSig);
+    } else if (type == TxoutType::WITNESS_V1_TAPROOT) {
+        if (block.vchBlockSig.empty())
+            return false;
+        XOnlyPubKey xonly(vSolutions[0]);
+        if (!xonly.IsFullyValid())
+            return false;
+        return xonly.VerifySchnorr(block.GetHash(), block.vchBlockSig);
+    }
 
-    const std::vector<unsigned char>& vchPubKey = vSolutions[0];
-    CPubKey key(vchPubKey);
-    if (block.vchBlockSig.empty())
-        return false;
-    return key.Verify(block.GetHash(), block.vchBlockSig);
+    return false;
 }
 
 std::optional<uint256> ChainstateManager::SnapshotBlockhash() const

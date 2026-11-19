@@ -63,18 +63,52 @@ bool SignBlock(CBlock& block, const CWallet& keystore)
 {
     std::vector<std::vector<unsigned char>> vSolutions;
     const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+    TxoutType type = Solver(txout.scriptPubKey, vSolutions);
 
-    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
-        return false;
+    if (type == TxoutType::PUBKEY) {
+        CPubKey pubKey(vSolutions[0]);
+        PKHash pkhash(pubKey);
+        SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
+        return res == SigningResult::OK;
+    } else if (type == TxoutType::WITNESS_V0_KEYHASH) {
+        PKHash pkhash{uint160(vSolutions[0])};
+        SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
+        return res == SigningResult::OK;
+    } else if (type == TxoutType::WITNESS_V1_TAPROOT) {
+        XOnlyPubKey output_key(vSolutions[0]);
+        if (!output_key.IsFullyValid())
+            return false;
 
-    // Sign
-    CPubKey pubKey(vSolutions[0]);
-    PKHash pkhash(pubKey);
-    SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
-    if (res == SigningResult::OK)
+        auto provider = keystore.GetSolvingProvider(txout.scriptPubKey);
+        if (!provider)
+            return false;
+
+        // The scriptPubKey contains the output key (tweaked). Retrieve the
+        // TaprootSpendData to get the internal key and merkle root so we can
+        // sign with the internal private key and apply the correct tweak.
+        TaprootSpendData spenddata;
+        if (!provider->GetTaprootSpendData(output_key, spenddata))
+            return false;
+
+        if (!spenddata.internal_key.IsFullyValid())
+            return false;
+
+        CKey key;
+        if (!provider->GetKeyByXOnly(spenddata.internal_key, key))
+            return false;
+
+        std::vector<unsigned char> sig;
+        sig.resize(64);
+        if (!key.SignSchnorr(block.GetHash(), sig, &spenddata.merkle_root, {}))
+            return false;
+
+        block.vchBlockSig = sig;
         return true;
+    }
+
     return false;
 }
+
 int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
 {
     int64_t nOldTime = pblock->nTime;
