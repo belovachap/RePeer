@@ -3030,7 +3030,6 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
     CAmount nCredit = 0;
     CScript scriptPubKeyKernel;
     CScript scriptPubKeyOut;
-    bool bMinterKey = false;
 
     for (const auto& pcoin : result->GetInputSet())
     {
@@ -3102,37 +3101,21 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
                 else if (whichType == TxoutType::PUBKEY)
                     scriptPubKeyOut = scriptPubKeyKernel;
                 else if (whichType == TxoutType::WITNESS_V1_TAPROOT) {
-                    std::vector<valtype> vSolutionsTmp;
-                    CScript scriptPubKeyTmp = GetScriptForDestination(destination);
-                    Solver(scriptPubKeyTmp, vSolutionsTmp);
-                    std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyTmp);
-                    if (!provider) {
+                    // peercoin: the kernel output is only used to prove the
+                    // stake. Pay the mint reward to the requested destination
+                    // and emit no additional output for the minter key.
+                    scriptPubKeyOut = GetScriptForDestination(destination);
+                    if (scriptPubKeyOut.empty()) {
                         if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get signing provider for minter output\n");
+                            LogPrintf("CreateCoinStake : no minter destination provided\n");
                         break;
                     }
-                    CKeyID ckey = CKeyID(uint160(vSolutionsTmp[0]));
-                    CPubKey pkey;
-                    if (!provider.get()->GetPubKey(ckey, pkey)) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get key for minter output\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
-                    bMinterKey = true;
                 }
 
                 txNew.nTime -= n;
                 txNew.vin.push_back(CTxIn(pcoin->outpoint.hash, pcoin->outpoint.n));
                 nCredit += pcoin->txout.nValue;
                 vwtxPrev.push_back(tx);
-
-                if (bMinterKey) {
-                    // extra output for minter key
-                    txNew.vout.push_back(CTxOut(0, scriptPubKeyOut));
-                    // redefine scriptPubKeyOut to send output to input address
-                    scriptPubKeyOut = scriptPubKeyKernel;
-                }
 
                 if (bDebug)
                     LogPrintf("CreateCoinStake : added kernel type=%s\n", GetTxnOutputType(whichType));
@@ -3198,8 +3181,8 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
             && (pcoin->outpoint.hash != txNew.vin[0].prevout.hash)
             && pwallet->m_combine_coins)
         {
-            // Stop adding more inputs if already too many inputs and we are above target or have minter key to add
-            if ((txNew.vin.size() >= MAX_COINSTAKE_INPUTS) && (bMinterKey || nCredit > nTargetOutputAmount))
+            // Stop adding more inputs if already too many inputs and we are above target
+            if ((txNew.vin.size() >= MAX_COINSTAKE_INPUTS) && nCredit > nTargetOutputAmount)
                 break;
             // Stop adding more inputs if we are below target but about to exceed 1kb
             if ((txNew.vin.size() >= 8) && (nCredit < nTargetOutputAmount))
@@ -3237,7 +3220,7 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
     while(true)
     {
         // Clear outputs
-        txNew.vout.erase(txNew.vout.begin() + 1u+bMinterKey, txNew.vout.end());
+        txNew.vout.erase(txNew.vout.begin() + 1, txNew.vout.end());
         // Assume success
         bool outputsOk = true;
         // split and set amounts based on rfc28

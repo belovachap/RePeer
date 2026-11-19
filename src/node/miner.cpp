@@ -28,6 +28,7 @@
 #include <node/context.h>
 #include <node/interface_ui.h>
 #include <util/exception.h>
+#include <util/string.h>
 #include <util/thread.h>
 #include <wallet/coincontrol.h>
 #include <wallet/spend.h>
@@ -56,25 +57,104 @@ static MinterThreads m_minter_threads GUARDED_BY(g_minter_threads_mutex);
 static std::atomic<bool> g_mining_active{false};
 static std::thread g_mining_thread;
 
+//! Number of blocks successfully mined by the CPU proof-of-work miner.
+static std::atomic<uint64_t> g_cpu_blocks_mined{0};
+//! Number of proof-of-stake blocks successfully minted.
+static std::atomic<uint64_t> g_pos_blocks_minted{0};
+//! Interval in seconds at which the mining and minting status is logged.
+static constexpr int MINING_STATUS_LOG_INTERVAL_SECONDS{60};
+//! Guards the mining status logger thread and its reference count.
+static GlobalMutex g_status_logger_mutex;
+//! Number of subsystems (CPU mining, stake minting) that need status logging.
+static int g_status_logger_refs GUARDED_BY(g_status_logger_mutex){0};
+static bool g_status_logger_running GUARDED_BY(g_status_logger_mutex){false};
+static std::thread g_status_logger_thread GUARDED_BY(g_status_logger_mutex);
+
+//! Bounds for the proof-of-stake search timeout.
+//!
+//! The timeout is passed to CreateCoinStake() as nSearchInterval, which is
+//! measured in whole seconds and caps the number of kernel hashes tried per
+//! coin. A timeout below 1s therefore yields nSearchInterval == 0, so the
+//! coin scan (including a block header read per UTXO) is done for nothing.
+//! The upper bound keeps a wallet with many UTXOs from stalling the minter.
+static constexpr unsigned MIN_POS_TIMEOUT_MS{1000};
+static constexpr unsigned MAX_POS_TIMEOUT_MS{2000};
+
+//! Last proof-of-stake search time, per wallet.
+//!
+//! This used to be a single function-local static shared by every minter, so
+//! whichever minter ran first advanced the cursor for all of them and left the
+//! others with permanent gaps in kernel coverage. Keyed by wallet name instead.
+//! Leaf lock: never acquire another lock while holding it.
+static GlobalMutex g_last_coin_stake_search_time_mutex;
+static std::map<std::string, int64_t> g_last_coin_stake_search_time GUARDED_BY(g_last_coin_stake_search_time_mutex);
+
+//! Forget the proof-of-stake search cursor of a wallet that is no longer
+//! minting, so the map does not grow without bound.
+static void EraseCoinStakeSearchTime(const std::string& wallet_name)
+{
+    LOCK(g_last_coin_stake_search_time_mutex);
+    g_last_coin_stake_search_time.erase(wallet_name);
+}
+
 namespace node {
+
+//! Forward declarations of the mining status logger helpers. They are defined
+//! further down in this file, but are needed by StartMintStake() above them.
+static void StartMiningStatusLogger();
+static void StopMiningStatusLogger();
 
 // peercoin: sign block
 bool SignBlock(CBlock& block, const CWallet& keystore)
 {
     std::vector<std::vector<unsigned char>> vSolutions;
     const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+    TxoutType type = Solver(txout.scriptPubKey, vSolutions);
 
-    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
-        return false;
+    if (type == TxoutType::PUBKEY) {
+        CPubKey pubKey(vSolutions[0]);
+        PKHash pkhash(pubKey);
+        SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
+        return res == SigningResult::OK;
+    } else if (type == TxoutType::WITNESS_V0_KEYHASH) {
+        PKHash pkhash{uint160(vSolutions[0])};
+        SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
+        return res == SigningResult::OK;
+    } else if (type == TxoutType::WITNESS_V1_TAPROOT) {
+        XOnlyPubKey output_key(vSolutions[0]);
+        if (!output_key.IsFullyValid())
+            return false;
 
-    // Sign
-    CPubKey pubKey(vSolutions[0]);
-    PKHash pkhash(pubKey);
-    SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
-    if (res == SigningResult::OK)
+        auto provider = keystore.GetSolvingProvider(txout.scriptPubKey);
+        if (!provider)
+            return false;
+
+        // The scriptPubKey contains the output key (tweaked). Retrieve the
+        // TaprootSpendData to get the internal key and merkle root so we can
+        // sign with the internal private key and apply the correct tweak.
+        TaprootSpendData spenddata;
+        if (!provider->GetTaprootSpendData(output_key, spenddata))
+            return false;
+
+        if (!spenddata.internal_key.IsFullyValid())
+            return false;
+
+        CKey key;
+        if (!provider->GetKeyByXOnly(spenddata.internal_key, key))
+            return false;
+
+        std::vector<unsigned char> sig;
+        sig.resize(64);
+        if (!key.SignSchnorr(block.GetHash(), sig, &spenddata.merkle_root, {}))
+            return false;
+
+        block.vchBlockSig = sig;
         return true;
+    }
+
     return false;
 }
+
 int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
 {
     int64_t nOldTime = pblock->nTime;
@@ -187,14 +267,23 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     pblocktemplate->vTxSigOpsCost.push_back(-1); // updated at end
 
     // peercoin: if coinstake available add coinstake tx
-    static int64_t nLastCoinStakeSearchTime = pblock->nTime;  // only initialized at startup
-
     if (pwallet)  // attemp to find a coinstake
     {
         *pfPoSCancel = true;
         pblock->nBits = GetNextTargetRequired(pindexPrev, true, chainparams.GetConsensus());
         CMutableTransaction txCoinStake;
         int64_t nSearchTime = txCoinStake.nTime; // search to current time
+
+        // Per-wallet search cursor, initialized to the block time on first use
+        // so that a freshly started minter does not search the whole past.
+        const std::string wallet_name = pwallet->GetName();
+        int64_t nLastCoinStakeSearchTime{pblock->nTime};
+        {
+            LOCK(g_last_coin_stake_search_time_mutex);
+            auto [it, inserted] = g_last_coin_stake_search_time.try_emplace(wallet_name, pblock->nTime);
+            nLastCoinStakeSearchTime = it->second;
+        }
+
         if (nSearchTime > nLastCoinStakeSearchTime)
         {
             if (pwallet->CreateCoinStake(*m_node->chainman, pwallet, pblock->nBits, nSearchTime-nLastCoinStakeSearchTime, txCoinStake, destination))
@@ -209,7 +298,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
                 }
             }
             nLastCoinStakeSearchInterval = nSearchTime - nLastCoinStakeSearchTime;
-            nLastCoinStakeSearchTime = nSearchTime;
+            {
+                LOCK(g_last_coin_stake_search_time_mutex);
+                g_last_coin_stake_search_time[wallet_name] = nSearchTime;
+            }
         }
         if (*pfPoSCancel)
             return nullptr; // peercoin: there is no point to continue if we failed to create coinstake
@@ -583,7 +675,8 @@ void PoSMiner(NodeContext& m_node, CWallet* pwallet)
         wallet::CoinsResult availableCoins;
         CCoinControl coincontrol;
         availableCoins = AvailableCoins(*pwallet, &coincontrol);
-        pos_timio = 500 + 30 * sqrt(availableCoins.Size());
+        pos_timio = std::clamp<unsigned>(500 + 30 * sqrt(availableCoins.Size()),
+                                         MIN_POS_TIMEOUT_MS, MAX_POS_TIMEOUT_MS);
         LogPrintf("Set proof-of-stake timeout: %ums for %u UTXOs (wallet: %s)\n", pos_timio, availableCoins.Size(), pwallet->GetName());
     }
 
@@ -673,7 +766,8 @@ void PoSMiner(NodeContext& m_node, CWallet* pwallet)
                 LogPrintf("CPUMiner : proof-of-stake block found %s\n", pblock->GetHash().ToString());
                 try {
                     ProcessBlockFound(pblock, Params(), m_node);
-                    }
+                    ++g_pos_blocks_minted;
+                }
                 catch (const std::runtime_error &e)
                 {
                     LogPrintf("PeercoinMiner runtime error: %s\n", e.what());
@@ -736,18 +830,21 @@ void static ThreadStakeMinter(NodeContext& m_node, CWallet* pwallet)
 void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet)
 {
     const std::string name = wallet->GetName();
-    LOCK(g_minter_threads_mutex);
-    if (m_minter_threads.count(name)) {
-        // Assigning over a running std::thread would call std::terminate.
-        LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
-        return;
-    }
-    auto thread = std::thread([&m_node, wallet]() {
-        util::TraceThread("minter", [&m_node, wallet]() {
-            ThreadStakeMinter(m_node, wallet.get());
+    {
+        LOCK(g_minter_threads_mutex);
+        if (m_minter_threads.count(name)) {
+            // Assigning over a running std::thread would call std::terminate.
+            LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
+            return;
+        }
+        auto thread = std::thread([&m_node, wallet]() {
+            util::TraceThread("minter", [&m_node, wallet]() {
+                ThreadStakeMinter(m_node, wallet.get());
+            });
         });
-    });
-    m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
+        m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
+    }
+    StartMiningStatusLogger();
 }
 
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script)
@@ -824,6 +921,8 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
             LogPrintf("GenerateBlocks: ProcessNewBlock failed\n");
             return false;
         }
+        ++g_cpu_blocks_mined;
+        LogPrintf("GenerateBlocks: proof-of-work block mined: %s\n", pblock->GetHash().ToString());
     }
     return true;
 }
@@ -837,6 +936,79 @@ static std::vector<std::shared_ptr<CWallet>> MintingWallets()
         wallets.push_back(entry.first);
     }
     return wallets;
+}
+
+//! Log what proof-of-work mining and proof-of-stake minting is currently
+//! doing. Called periodically by the mining status logger thread.
+static void LogMiningStatus()
+{
+    // MintingWallets() only copies shared pointers while holding the (leaf)
+    // minter threads mutex; wallet state is queried after that lock has been
+    // released again.
+    std::vector<std::string> minters;
+    for (const auto& wallet : MintingWallets()) {
+        minters.push_back(strprintf("%s (%s%s)", wallet->GetName(),
+                                    wallet->IsLocked() ? "locked" : "unlocked",
+                                    wallet->m_should_stop_minting ? ", stopping" : ""));
+    }
+
+    const std::string minting{minters.empty() ? std::string("inactive (no wallets minting)")
+                                              : Join(minters, ", ")};
+
+    LogPrintf("Mining status: proof-of-work mining %s, %s block(s) mined; "
+              "proof-of-stake minting %s, %s block(s) minted\n",
+              g_mining_active.load(std::memory_order_relaxed) ? "active" : "inactive",
+              std::to_string(g_cpu_blocks_mined.load(std::memory_order_relaxed)),
+              minting,
+              std::to_string(g_pos_blocks_minted.load(std::memory_order_relaxed)));
+}
+
+//! Periodically write the mining and minting status to the log.
+static void MiningStatusLogger()
+{
+    util::ThreadRename("mining-status");
+    do {
+        LogMiningStatus();
+        // Sleep in one second slices so that stopping the logger does not
+        // have to wait out a full interval.
+        for (int i = 0; i < MINING_STATUS_LOG_INTERVAL_SECONDS; ++i) {
+            {
+                LOCK(g_status_logger_mutex);
+                if (!g_status_logger_running) break;
+            }
+            UninterruptibleSleep(std::chrono::seconds{1});
+        }
+    } while (WITH_LOCK(g_status_logger_mutex, return g_status_logger_running));
+    LogPrintf("Mining status logger stopped\n");
+}
+
+//! Start logging the mining and minting status periodically. The logger is
+//! reference counted, so it keeps running as long as at least one subsystem
+//! (CPU mining or stake minting) still needs it.
+static void StartMiningStatusLogger()
+{
+    LOCK(g_status_logger_mutex);
+    if (++g_status_logger_refs > 1) return;
+    assert(!g_status_logger_running);
+    g_status_logger_running = true;
+    g_status_logger_thread = std::thread(MiningStatusLogger);
+}
+
+//! Stop logging the mining and minting status once no subsystem needs it
+//! anymore.
+static void StopMiningStatusLogger()
+{
+    std::thread thread;
+    {
+        LOCK(g_status_logger_mutex);
+        if (g_status_logger_refs == 0) return;
+        if (--g_status_logger_refs > 0) return;
+        g_status_logger_running = false;
+        // Move the thread out so it can be joined without holding the lock,
+        // which the logger thread needs to acquire to notice the stop.
+        thread = std::move(g_status_logger_thread);
+    }
+    thread.join();
 }
 
 static void ThreadCPUminer(NodeContext& m_node)
@@ -888,6 +1060,7 @@ void StartMining(NodeContext& m_node)
 {
     g_mining_active.store(true, std::memory_order_relaxed);
     g_mining_thread = std::thread([&m_node]() { ThreadCPUminer(m_node); });
+    StartMiningStatusLogger();
 }
 
 void StopMining()
@@ -896,6 +1069,7 @@ void StopMining()
     if (g_mining_thread.joinable()) {
         g_mining_thread.join();
     }
+    StopMiningStatusLogger();
 }
 
 void StopMintStake(const std::string& wallet_name)
@@ -915,6 +1089,8 @@ void StopMintStake(const std::string& wallet_name)
     if (entry.second.joinable()) {
         entry.second.join();
     }
+    EraseCoinStakeSearchTime(wallet_name);
+    StopMiningStatusLogger();
 }
 
 void StopAllMintStakes()
@@ -932,6 +1108,8 @@ void StopAllMintStakes()
         if (entry.second.joinable()) {
             entry.second.join();
         }
+        EraseCoinStakeSearchTime(name);
     }
+    StopMiningStatusLogger();
 }
 } // namespace node
