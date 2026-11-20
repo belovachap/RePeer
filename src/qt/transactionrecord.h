@@ -69,8 +69,8 @@ public:
         SendToOther,
         RecvWithAddress,
         RecvFromOther,
-        SendToSelf,
-        StakeMint
+        StakeMint,
+        Fee
     };
 
     /** Number of confirmation recommended for accepting a transaction */

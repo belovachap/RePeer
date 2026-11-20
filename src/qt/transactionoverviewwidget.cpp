@@ -15,7 +15,7 @@ TransactionOverviewWidget::TransactionOverviewWidget(QWidget* parent)
 
 QSize TransactionOverviewWidget::sizeHint() const
 {
-    return {sizeHintForColumn(TransactionTableModel::ToAddress), QListView::sizeHint().height()};
+    return {sizeHintForColumn(TransactionTableModel::Address), QListView::sizeHint().height()};
 }
 
 void TransactionOverviewWidget::showEvent(QShowEvent* event)

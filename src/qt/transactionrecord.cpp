@@ -107,19 +107,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             if(fAllToMe > mine) fAllToMe = mine;
         }
 
-        if (fAllFromMe && fAllToMe)
-        {
-            // Payment to self
-            std::string address;
-            for (auto it = wtx.txout_address.begin(); it != wtx.txout_address.end(); ++it) {
-                if (it != wtx.txout_address.begin()) address += ", ";
-                address += EncodeDestination(*it);
-            }
-
-            CAmount nChange = wtx.change;
-            parts.append(TransactionRecord(hash, nTime, TransactionRecord::SendToSelf, address, -(nDebit - nChange), nCredit - nChange));
-        }
-        else if (fAllFromMe)
+        if (fAllFromMe && !fAllToMe)
         {
             //
             // Debit
@@ -152,14 +140,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                     sub.address = mapValue["to"];
                 }
 
-                CAmount nValue = txout.nValue;
-                /* Add fee to first output */
-                if (nTxFee > 0)
-                {
-                    nValue += nTxFee;
-                    nTxFee = 0;
-                }
-                sub.debit = -nValue;
+                sub.debit = -txout.nValue;
 
                 parts.append(sub);
             }
@@ -170,6 +151,14 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             // Mixed debit transaction, can't break down payees
             //
             parts.append(TransactionRecord(hash, nTime, TransactionRecord::Other, "", nNet, 0));
+        }
+    }
+
+    // Add fee record for non-coinbase transactions
+    if (!wtx.is_coinbase) {
+        CAmount nFee = wtx.debit - wtx.tx->GetValueOut();
+        if (nFee > 0) {
+            parts.append(TransactionRecord(hash, nTime, TransactionRecord::Fee, "", -nFee, 0));
         }
     }
 

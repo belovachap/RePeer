@@ -756,13 +756,10 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
 {
     int nHeightEnd = 0;
     int nHeight = 0;
-    uint256 prev_tip_hash;
-
-    {   // Don't keep cs_main locked
+    {
         LOCK(cs_main);
         nHeight = chainstate.m_chain.Height();
         nHeightEnd = nHeight + nGenerate;
-        prev_tip_hash = chainstate.m_chain.Tip()->GetBlockHash();
     }
 
     unsigned int nExtraNonce = 0;
@@ -771,9 +768,11 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
 
         const CChainParams& chainparams = params;
         CBlockIndex* pindexPrev;
+        uint256 prev_tip_hash;
         {
             LOCK(cs_main);
             pindexPrev = chainstate.m_chain.Tip();
+            prev_tip_hash = pindexPrev->GetBlockHash();
         }
 
         std::unique_ptr<CBlockTemplate> pblocktemplate;
