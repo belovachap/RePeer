@@ -1925,9 +1925,11 @@ SigningResult CWallet::SignBlockHash(const uint256 &hash, const PKHash& pkhash, 
     SignatureData sigdata;
     CScript script_pub_key = GetScriptForDestination(pkhash);
     for (const auto& spk_man_pair : m_spk_managers) {
-        if (spk_man_pair.second->CanProvide(script_pub_key, sigdata)) {
+        bool can_provide = spk_man_pair.second->CanProvide(script_pub_key, sigdata);
+        if (can_provide) {
             LOCK(cs_wallet);  // DescriptorScriptPubKeyMan calls IsLocked which can lock cs_wallet in a deadlocking order
-            return spk_man_pair.second->SignBlockHash(hash, pkhash, vchSig);
+            SigningResult res = spk_man_pair.second->SignBlockHash(hash, pkhash, vchSig);
+            return res;
         }
     }
     return SigningResult::PRIVATE_KEY_NOT_AVAILABLE;

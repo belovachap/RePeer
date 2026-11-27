@@ -110,7 +110,7 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName, const std::ve
     gArgs.ForceSetArg("-datadir", fs::PathToString(m_path_root));
     gArgs.ClearPathCache();
     {
-        SetupServerArgs(*m_node.args);
+        SetupServerArgs(*m_node.args, nullptr);
         std::string error;
         if (!m_node.args->ParseParameters(arguments.size(), arguments.data(), error)) {
             m_node.args->ClearArgs();
@@ -120,7 +120,7 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName, const std::ve
     SelectParams(chainName);
     SeedInsecureRand();
     InitLogging(*m_node.args);
-    AppInitParameterInteraction(*m_node.args);
+    AppInitParameterInteraction(*m_node.args, false, nullptr);
     LogInstance().StartLogging();
     m_node.kernel = std::make_unique<kernel::Context>();
     SetupEnvironment();

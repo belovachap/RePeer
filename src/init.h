@@ -18,6 +18,7 @@ static constexpr bool DEFAULT_DAEMONWAIT = false;
 class ArgsManager;
 namespace interfaces {
 struct BlockAndHeaderTipInfo;
+class Init;
 }
 namespace kernel {
 struct Context;
@@ -44,7 +45,7 @@ bool AppInitBasicSetup(const ArgsManager& args);
  * @note This can be done before daemonization. Do not call Shutdown() if this function fails.
  * @pre Parameters should be parsed and config file should be read, AppInitBasicSetup should have been called.
  */
-bool AppInitParameterInteraction(const ArgsManager& args, bool use_syscall_sandbox = true);
+bool AppInitParameterInteraction(const ArgsManager& args, bool use_syscall_sandbox, interfaces::Init* init);
 /**
  * Initialization sanity checks.
  * @note This can be done before daemonization. Do not call Shutdown() if this function fails.
@@ -71,6 +72,6 @@ bool AppInitMain(node::NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip
 /**
  * Register all arguments with the ArgsManager
  */
-void SetupServerArgs(ArgsManager& argsman);
+void SetupServerArgs(ArgsManager& argsman, interfaces::Init* init);
 
 #endif // BITCOIN_INIT_H

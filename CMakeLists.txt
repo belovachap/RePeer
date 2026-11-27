@@ -30,7 +30,6 @@ pkg_check_modules(SSL REQUIRED libssl)
 find_package(Boost CONFIG REQUIRED COMPONENTS unit_test_framework)
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets Network)
 find_package(SQLite3 REQUIRED)
-find_package(Threads REQUIRED)
 
 # Submodules
 
@@ -63,9 +62,9 @@ add_subdirectory(src/secp256k1)
 ## univalue
 add_subdirectory(src/univalue)
 
-# repeer-shared library
+# repeer-core library
 
-set(REPEER-SHARED_SOURCE_FILES
+set(REPEER-CORE_SOURCE_FILES
   src/addrdb.cpp
   src/addrdb.h
   src/addrman_impl.h
@@ -306,8 +305,6 @@ set(REPEER-SHARED_SOURCE_FILES
   src/node/mempool_args.h
   src/node/mempool_persist_args.cpp
   src/node/mempool_persist_args.h
-  src/node/miner.cpp
-  src/node/miner.h
   src/node/transaction.cpp
   src/node/transaction.h
   src/node/txreconciliation.cpp
@@ -317,6 +314,7 @@ set(REPEER-SHARED_SOURCE_FILES
   src/node/validation_cache_args.cpp
   src/node/validation_cache_args.h
 
+  src/policy/feerate.cpp
   src/policy/feerate.h
   src/policy/fees.h
   src/policy/packages.cpp
@@ -427,6 +425,25 @@ set(REPEER-SHARED_SOURCE_FILES
   src/util/types.h
   src/util/ui_change_type.h
   src/util/vector.h
+)
+
+add_library(repeer-core ${REPEER-CORE_SOURCE_FILES})
+target_include_directories(repeer-core PUBLIC
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_BINARY_DIR}/src
+)
+target_link_libraries(repeer-core PUBLIC
+  crypto
+  leveldb
+  secp256k1
+  univalue
+)
+
+# repeer-wallet library
+
+set(REPEER-WALLET_SOURCE_FILES
+  src/node/miner.cpp
+  src/node/miner.h
 
   src/wallet/coincontrol.cpp
   src/wallet/coincontrol.h
@@ -462,34 +479,28 @@ set(REPEER-SHARED_SOURCE_FILES
   src/wallet/walletutil.h
 )
 
-add_library(repeer-shared ${REPEER-SHARED_SOURCE_FILES})
-target_include_directories(repeer-shared PUBLIC
+add_library(repeer-wallet ${REPEER-WALLET_SOURCE_FILES})
+target_include_directories(repeer-wallet PUBLIC
   ${CMAKE_SOURCE_DIR}/src
   ${CMAKE_BINARY_DIR}/src
 )
-target_link_libraries(repeer-shared PUBLIC
-  crypto
-  leveldb
-  secp256k1
+target_link_libraries(repeer-wallet PUBLIC
+  repeer-core
   sqlite3
-  univalue
 )
 
 # repeerd executable
 
-set(REPEERD_SOURCE_FILES
+add_executable(repeerd
   src/bitcoind.cpp
-
   src/init/bitcoind.cpp
 )
-
-add_executable(repeerd ${REPEERD_SOURCE_FILES})
 target_include_directories(repeerd PUBLIC
   ${CMAKE_SOURCE_DIR}/src
   ${CMAKE_BINARY_DIR}/src
 )
 target_link_libraries(repeerd PUBLIC
-  repeer-shared
+  repeer-core
 )
 
 # repeer-qt executable
@@ -500,9 +511,9 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "src/qt/forms")
 set(CMAKE_AUTORCC ON)
 
 set(REPEER-QT_SOURCE_FILES
-  src/core_write.cpp # unique to repeer-qt?
-  src/kernelrecord.cpp # unique to repeer-qt?
-  src/kernelrecord.h # unique to repeer-qt?
+  src/core_write.cpp
+  src/kernelrecord.cpp
+  src/kernelrecord.h
 
   src/init/bitcoin-qt.cpp
 
@@ -614,7 +625,7 @@ target_include_directories(repeer-qt PUBLIC
   ${CMAKE_BINARY_DIR}/src
 )
 target_link_libraries(repeer-qt PUBLIC
-  repeer-shared
+  repeer-wallet
   Qt::Core Qt::DBus Qt::Network Qt::Widgets
 )
 
@@ -623,6 +634,7 @@ target_link_libraries(repeer-qt PUBLIC
 add_executable(repeer-test
   src/test/main.cpp
   src/test/wallet_create_tests.cpp
+  src/test/wallet_spend_tests.cpp
   src/test/wallet_unlocking_tests.cpp
   
   src/test/util/setup_common.cpp
@@ -630,6 +642,6 @@ add_executable(repeer-test
 )
 target_include_directories(repeer-test PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/src)
 target_link_libraries(repeer-test PUBLIC
-  repeer-shared
+  repeer-wallet
   Boost::unit_test_framework
 )

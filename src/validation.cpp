@@ -4935,39 +4935,19 @@ bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, uint64_t& n
     return true;
 }
 
-typedef std::vector<unsigned char> valtype;
-
-// peercoin: sign block
-bool SignBlock(CBlock& block, const CWallet& keystore)
-{
-    std::vector<valtype> vSolutions;
-    const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
-
-    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
-        return false;
-
-    // Sign
-    CPubKey pubKey(vSolutions[0]);
-    PKHash pkhash(pubKey);
-    SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
-    if (res == SigningResult::OK)
-        return true;
-    return false;
-}
-
 // peercoin: check block signature
 bool CheckBlockSignature(const CBlock& block)
 {
     if (block.GetHash() == Params().GetConsensus().hashGenesisBlock)
         return block.vchBlockSig.empty();
 
-    std::vector<valtype> vSolutions;
+    std::vector<std::vector<unsigned char>> vSolutions;
     const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
 
     if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
         return false;
 
-    const valtype& vchPubKey = vSolutions[0];
+    const std::vector<unsigned char>& vchPubKey = vSolutions[0];
     CPubKey key(vchPubKey);
     if (block.vchBlockSig.empty())
         return false;
