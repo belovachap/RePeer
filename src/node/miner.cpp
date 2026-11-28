@@ -690,6 +690,19 @@ void static ThreadStakeMinter(NodeContext& m_node, CWallet* pwallet)
         } catch (...) {
             PrintExceptionContinue(NULL, "ThreadStakeMinter()");
         }
+        // PoSMiner threw. Back off for 10 seconds before retrying so a
+        // persistent failure cannot spin, and stop retrying once this minter
+        // has been asked to stop or Interrupt() has been called:
+        // StopMintStake() and StopAllMintStakes() join this thread and would
+        // otherwise never return. Sleep in 1s slices so a per-wallet stop
+        // does not have to wait out the whole back-off.
+        bool stop{false};
+        for (int i = 0; i < 10 && !stop; ++i) {
+            CConnman* connman = m_node.connman.get();
+            stop = pwallet->m_should_stop_minting || !connman ||
+                   !connman->interruptNet.sleep_for(std::chrono::seconds(1));
+        }
+        if (stop) break;
     }
     LogPrintf("ThreadStakeMinter exiting\n");
 }
