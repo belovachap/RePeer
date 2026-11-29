@@ -355,27 +355,14 @@ bool ComputeNextStakeModifier(const CBlockIndex* pindexCurrent, uint64_t &nStake
     }
     int nHeightFirstCandidate = pindex ? (pindex->nHeight + 1) : 0;
 
-    // Shuffle before sort
-    for(int i = vSortedByTimestamp.size() - 1; i > 1; --i)
-    	std::swap(vSortedByTimestamp[i], vSortedByTimestamp[GetRand(i)]);
-
     sort(vSortedByTimestamp.begin(), vSortedByTimestamp.end(), [] (const pair<int64_t, uint256> &a, const pair<int64_t, uint256> &b)
     {
         if (a.first != b.first)
             return a.first < b.first;
-//        return b.second < a.second;
-
-        // Timestamp equals - compare block hashes
-        const uint32_t *pa = (const uint32_t *)a.second.data();
-        const uint32_t *pb = (const uint32_t *)b.second.data();
-        int cnt = 256 / 32;
-        do {
-            --cnt;
-            if (pa[cnt] != pb[cnt])
-                return pa[cnt] < pb[cnt];
-        } while(cnt);
-            return false; // Elements are equal
-
+        // Timestamps are equal - compare block hashes as 256-bit little-endian
+        // integers. Do not use uint256::operator< here: it compares bytes
+        // starting from the least significant end and gives a different order.
+        return UintToArith256(a.second) < UintToArith256(b.second);
     });
 
     // Select 64 blocks from candidate blocks to generate stake modifier
