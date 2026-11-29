@@ -201,6 +201,14 @@ void Shutdown(NodeContext& node)
         client->flush();
     }
 
+    // Stop the CPU miner and join the stake minters before anything they
+    // use is stopped or destroyed: they call ConnectBlock (script-check
+    // queue), hold a raw pointer to connman, and dereference chainman and
+    // mempool. StopMining() goes first because the CPU miner iterates
+    // m_minter_threads, which StopAllMintStakes() clears.
+    node::StopMining();
+    node::StopAllMintStakes();
+
     // Because these depend on each-other, we make sure that neither can be
     // using the other before destroying them.
     if (node.peerman) UnregisterValidationInterface(node.peerman.get());
@@ -278,9 +286,6 @@ void Shutdown(NodeContext& node)
     node.mempool.reset();
     node.chainman.reset();
     node.scheduler.reset();
-
-    node::StopMining();
-    node::StopAllMintStakes();
 
     try {
         if (!fs::remove(GetPidFile(*node.args))) {
