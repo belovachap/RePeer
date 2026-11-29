@@ -48,7 +48,13 @@ using wallet::CCoinControl;
 using wallet::ReserveDestination;
 
 int64_t nLastCoinStakeSearchInterval = 0;
-std::map<std::string, std::pair<std::shared_ptr<CWallet>, std::thread>> m_minter_threads;
+
+using MinterThreads = std::map<std::string, std::pair<std::shared_ptr<CWallet>, std::thread>>;
+// Guards m_minter_threads. Leaf lock: while holding it, do not join a thread
+// and do not call into wallet or validation code.
+static GlobalMutex g_minter_threads_mutex;
+static MinterThreads m_minter_threads GUARDED_BY(g_minter_threads_mutex);
+
 static std::atomic<bool> g_mining_active{false};
 static std::thread g_mining_thread;
 
@@ -713,13 +719,19 @@ void static ThreadStakeMinter(NodeContext& m_node, CWallet* pwallet)
 
 void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet)
 {
-    std::string name = wallet->GetName();
+    const std::string name = wallet->GetName();
+    LOCK(g_minter_threads_mutex);
+    if (m_minter_threads.count(name)) {
+        // Assigning over a running std::thread would call std::terminate.
+        LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
+        return;
+    }
     auto thread = std::thread([&m_node, wallet]() {
         util::TraceThread("minter", [&m_node, wallet]() {
             ThreadStakeMinter(m_node, wallet.get());
         });
     });
-    m_minter_threads[name] = std::make_pair(wallet, std::move(thread));
+    m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
 }
 
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script)
@@ -801,19 +813,28 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
     return true;
 }
 
+// Snapshot of the wallets that currently have a minter thread.
+static std::vector<std::shared_ptr<CWallet>> MintingWallets()
+{
+    std::vector<std::shared_ptr<CWallet>> wallets;
+    LOCK(g_minter_threads_mutex);
+    for (const auto& [name, entry] : m_minter_threads) {
+        wallets.push_back(entry.first);
+    }
+    return wallets;
+}
+
 static void ThreadCPUminer(NodeContext& m_node)
 {
     util::ThreadRename("miner");
     LogPrintf("CPU miner started\n");
 
     while (g_mining_active.load(std::memory_order_relaxed)) {
-        // Collect all unlocked wallets
+        // Collect all unlocked wallets. The map is only read inside
+        // MintingWallets(); IsLocked() is called without the map lock held.
         std::vector<std::shared_ptr<CWallet>> unlocked_wallets;
-        for (const auto& [name, entry] : m_minter_threads) {
-            const auto& [wallet, thread] = entry;
-            if (!wallet) continue;
-            if (wallet->IsLocked()) continue;
-            unlocked_wallets.push_back(wallet);
+        for (const auto& wallet : MintingWallets()) {
+            if (!wallet->IsLocked()) unlocked_wallets.push_back(wallet);
         }
 
         if (unlocked_wallets.empty()) {
@@ -864,32 +885,38 @@ void StopMining()
 
 void StopMintStake(const std::string& wallet_name)
 {
-    auto it = m_minter_threads.find(wallet_name);
-    if (it != m_minter_threads.end()) {
-        auto& [wallet, thread] = it->second;
-        {
-            LOCK(wallet->cs_wallet);
-            wallet->m_should_stop_minting = true;
-        }
-        if (thread.joinable()) {
-            thread.join();
-        }
+    MinterThreads::mapped_type entry;
+    {
+        LOCK(g_minter_threads_mutex);
+        auto it = m_minter_threads.find(wallet_name);
+        if (it == m_minter_threads.end()) return;
+        entry = std::move(it->second);
         m_minter_threads.erase(it);
+    }
+    // Signal and join without the map lock: the join can take as long as the
+    // minter's current sleep. m_should_stop_minting is atomic, so cs_wallet
+    // is not needed to set it.
+    entry.first->m_should_stop_minting = true;
+    if (entry.second.joinable()) {
+        entry.second.join();
     }
 }
 
 void StopAllMintStakes()
 {
-    for (auto& [name, entry] : m_minter_threads) {
-        auto& [wallet, thread] = entry;
-        {
-            LOCK(wallet->cs_wallet);
-            wallet->m_should_stop_minting = true;
-        }
-        if (thread.joinable()) {
-            thread.join();
+    MinterThreads stopping;
+    {
+        LOCK(g_minter_threads_mutex);
+        stopping.swap(m_minter_threads);
+    }
+    // Signal every minter first so they wind down in parallel, then join.
+    for (auto& [name, entry] : stopping) {
+        entry.first->m_should_stop_minting = true;
+    }
+    for (auto& [name, entry] : stopping) {
+        if (entry.second.joinable()) {
+            entry.second.join();
         }
     }
-    m_minter_threads.clear();
 }
 } // namespace node

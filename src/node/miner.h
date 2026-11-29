@@ -23,7 +23,6 @@
 #include <thread>
 
 extern int64_t nLastCoinStakeSearchInterval;
-extern std::map<std::string, std::pair<std::shared_ptr<CWallet>, std::thread>> m_minter_threads;
 
 class ChainstateManager;
 
