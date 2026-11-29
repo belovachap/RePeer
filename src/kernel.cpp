@@ -497,6 +497,8 @@ static bool GetKernelStakeModifierV03(CBlockIndex* pindexPrev, uint256 hashBlock
     // pindexPrev - this is a block that is previous to PoS block that we are checking, you can think of it as tip of our chain
     std::vector<CBlockIndex*> tmpChain;
     int32_t nDepth = pindexPrev->nHeight - (pindexFrom->nHeight-1); // -1 is used to also include pindexFrom
+    if (nDepth < 0) // pindexFrom is above pindexPrev, so it cannot be an ancestor
+        return error("GetKernelStakeModifier() : block %s is above previous block at height %d", hashBlockFrom.ToString(), pindexPrev->nHeight);
     tmpChain.reserve(nDepth);
     CBlockIndex* it = pindexPrev;
     for (int i=1; i<=nDepth && !chainstate.m_chain.Contains(it); i++) {
@@ -511,8 +513,11 @@ static bool GetKernelStakeModifierV03(CBlockIndex* pindexPrev, uint256 hashBlock
     while (nStakeModifierTime < pindexFrom->GetBlockTime() + nStakeModifierSelectionInterval)
     {
         const CBlockIndex* old_pindex = pindex;
-        pindex = (!tmpChain.empty() && pindex->nHeight >= tmpChain[0]->nHeight - 1)? tmpChain[n++] : chainstate.m_chain.Next(pindex);
-        if (n > tmpChain.size() || pindex == NULL) // check if tmpChain[n+1] exists
+        if (!tmpChain.empty() && pindex->nHeight >= tmpChain[0]->nHeight - 1)
+            pindex = (n < tmpChain.size())? tmpChain[n++] : nullptr; // nullptr once tmpChain is exhausted
+        else
+            pindex = chainstate.m_chain.Next(pindex);
+        if (pindex == nullptr)
         {   // reached best block; may happen if node is behind on block chain
             if (fPrintProofOfStake || (old_pindex->GetBlockTime() + params.nStakeMinAge - nStakeModifierSelectionInterval > TicksSinceEpoch<std::chrono::seconds>(GetAdjustedTime())))
                 return error("GetKernelStakeModifier() : reached best block %s at height %d from block %s",
