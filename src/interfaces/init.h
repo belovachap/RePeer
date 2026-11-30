@@ -7,19 +7,18 @@
 
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
-#include <interfaces/wallet.h>
 
 #include <memory>
-#include <interfaces/wallet.h>
-
-using interfaces::WalletLoader;
 
 namespace node {
 struct NodeContext;
 } // namespace node
 
+class ArgsManager;
+
 namespace interfaces {
 class Node;
+class Chain;
 
 //! Initial interface created when a process is first started, and used to give
 //! and get access to other interfaces (Node, Chain, Wallet, etc).
@@ -34,8 +33,12 @@ public:
     virtual ~Init() = default;
     virtual std::unique_ptr<Node> makeNode() { return nullptr; }
     virtual std::unique_ptr<Chain> makeChain() { return nullptr; }
-    virtual std::unique_ptr<WalletLoader> makeWalletLoader(Chain& chain) { return nullptr; }
-    bool has_wallet;
+    virtual void addWalletOptions(ArgsManager&) {}
+    virtual bool walletParameterInteraction() { return true; }
+    virtual void constructWallet(node::NodeContext&) {}
+    virtual void startMining(node::NodeContext&) {}
+    virtual void stopMining() {}
+    virtual void stopAllMinting() {}
 };
 
 //! Return implementation of Init interface for the node process. If the argv

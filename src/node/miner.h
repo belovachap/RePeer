@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdint.h>
 #include <wallet/wallet.h>
+#include <script/standard.h>
 
 #include <boost/multi_index/ordered_index.hpp>
 #include <boost/multi_index_container.hpp>
@@ -214,6 +215,7 @@ namespace boost {
 void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet);
 void StopMintStake(const std::string& wallet_name);
 void StopAllMintStakes();
+bool SignBlock(CBlock& block, const CWallet& keystore);
 
 /** Generate blocks (proof-of-work mining) */
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script);

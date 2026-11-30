@@ -59,6 +59,24 @@ static std::atomic<bool> g_mining_active{false};
 static std::thread g_mining_thread;
 
 namespace node {
+
+// peercoin: sign block
+bool SignBlock(CBlock& block, const CWallet& keystore)
+{
+    std::vector<std::vector<unsigned char>> vSolutions;
+    const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
+
+    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
+        return false;
+
+    // Sign
+    CPubKey pubKey(vSolutions[0]);
+    PKHash pkhash(pubKey);
+    SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
+    if (res == SigningResult::OK)
+        return true;
+    return false;
+}
 int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
 {
     int64_t nOldTime = pblock->nTime;

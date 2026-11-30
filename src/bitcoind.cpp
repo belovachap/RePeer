@@ -187,7 +187,7 @@ static bool AppInit(NodeContext& node, int argc, char* argv[])
 
     // If Qt is used, parameters/peercoin.conf are parsed in qt/bitcoin.cpp's main()
     ArgsManager& args = *Assert(node.args);
-    SetupServerArgs(args);
+    SetupServerArgs(args, node.init);
     std::string error;
     if (!args.ParseParameters(argc, argv, error)) {
         return InitError(Untranslated(strprintf("Error parsing command line arguments: %s", error)));
@@ -233,7 +233,7 @@ static bool AppInit(NodeContext& node, int argc, char* argv[])
             // InitError will have been called with detailed error, which ends up on console
             return false;
         }
-        if (!AppInitParameterInteraction(args)) {
+        if (!AppInitParameterInteraction(args, true, node.init)) {
             // InitError will have been called with detailed error, which ends up on console
             return false;
         }

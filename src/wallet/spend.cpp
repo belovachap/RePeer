@@ -289,8 +289,14 @@ CoinsResult AvailableCoins(const CWallet& wallet,
                 is_from_p2sh = true;
             }
 
-            result.Add(GetOutputType(type, is_from_p2sh),
-                       COutput(outpoint, output, nDepth, input_bytes, spendable, solvable, safeTx, wtx.GetTxTime(), tx_from_me));
+            if (feerate) {
+                CAmount input_fee = feerate->GetFee(input_bytes);
+                result.Add(GetOutputType(type, is_from_p2sh),
+                           COutput(outpoint, output, nDepth, input_bytes, spendable, solvable, safeTx, wtx.GetTxTime(), tx_from_me, input_fee));
+            } else {
+                result.Add(GetOutputType(type, is_from_p2sh),
+                           COutput(outpoint, output, nDepth, input_bytes, spendable, solvable, safeTx, wtx.GetTxTime(), tx_from_me));
+            }
 
             // Checks the sum amount of all UTXO's.
             if (params.min_sum_amount != MAX_MONEY) {
@@ -906,8 +912,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // Fetch wallet available coins if "other inputs" are
     // allowed (coins automatically selected by the wallet)
     CoinsResult available_coins;
+    CFeeRate feerate(coin_selection_params.m_change_fee, coin_selection_params.change_output_size);
     if (coin_control.m_allow_other_inputs) {
-        available_coins = AvailableCoins(wallet, &coin_control);
+        available_coins = AvailableCoins(wallet, &coin_control, feerate);
     }
 
     // Choose coins to use

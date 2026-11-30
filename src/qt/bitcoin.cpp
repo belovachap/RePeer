@@ -407,7 +407,7 @@ int GuiMain(int argc, char* argv[])
     // - Do not call Params() before this step
     // - QSettings() will use the new application name after this, resulting in network-specific settings
     // - Needs to be done before createOptionsModel
-    SetupServerArgs(gArgs);
+    SetupServerArgs(gArgs, init.get());
     // Qt-only: register -generate so only the GUI can enable CPU mining
     gArgs.AddArg("-generate", strprintf("Generate blocks (default: %d)", false), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
     std::string parse_error;
