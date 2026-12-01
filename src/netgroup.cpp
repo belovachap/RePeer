@@ -47,8 +47,6 @@ std::vector<unsigned char> NetGroupManager::GetGroup(const CNetAddr& address) co
         vchRet.push_back((ipv4 >> 24) & 0xFF);
         vchRet.push_back((ipv4 >> 16) & 0xFF);
         return vchRet;
-    } else if (address.IsI2P()) {
-        nBits = 4;
     } else if (address.IsCJDNS()) {
         // Treat in the same way as I2P because the address in all of
         // them is "random" bytes (derived from a public key). However in CJDNS

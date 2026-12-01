@@ -169,7 +169,6 @@ const CLogCategoryDesc LogCategories[] =
     {BCLog::QT, "qt"},
     {BCLog::LEVELDB, "leveldb"},
     {BCLog::VALIDATION, "validation"},
-    {BCLog::I2P, "i2p"},
     {BCLog::IPC, "ipc"},
 #ifdef DEBUG_LOCKCONTENTION
     {BCLog::LOCK, "lock"},
@@ -258,8 +257,6 @@ std::string LogCategoryToStr(BCLog::LogFlags category)
         return "leveldb";
     case BCLog::LogFlags::VALIDATION:
         return "validation";
-    case BCLog::LogFlags::I2P:
-        return "i2p";
     case BCLog::LogFlags::IPC:
         return "ipc";
 #ifdef DEBUG_LOCKCONTENTION

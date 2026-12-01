@@ -86,9 +86,6 @@ enum Network ParseNetwork(const std::string& net_in) {
     std::string net = ToLower(net_in);
     if (net == "ipv4") return NET_IPV4;
     if (net == "ipv6") return NET_IPV6;
-    if (net == "i2p") {
-        return NET_I2P;
-    }
     if (net == "cjdns") {
         return NET_CJDNS;
     }
@@ -101,7 +98,6 @@ std::string GetNetworkName(enum Network net)
     case NET_UNROUTABLE: return "not_publicly_routable";
     case NET_IPV4: return "ipv4";
     case NET_IPV6: return "ipv6";
-    case NET_I2P: return "i2p";
     case NET_CJDNS: return "cjdns";
     case NET_INTERNAL: return "internal";
     case NET_MAX: assert(false);
@@ -130,14 +126,6 @@ static bool LookupIntern(const std::string& name, std::vector<CNetAddr>& vIP, un
 
     if (!ContainsNoNUL(name)) {
         return false;
-    }
-
-    {
-        CNetAddr addr;
-        if (addr.SetSpecial(name)) {
-            vIP.push_back(addr);
-            return true;
-        }
     }
 
     for (const CNetAddr& resolved : dns_lookup_function(name, fAllowLookup)) {

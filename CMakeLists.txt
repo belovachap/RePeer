@@ -111,8 +111,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/hash.h
   src/headerssync.cpp
   src/headerssync.h
-  src/i2p.cpp
-  src/i2p.h
   src/indirectmap.h
   src/init.cpp
   src/init.h

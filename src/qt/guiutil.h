@@ -216,12 +216,6 @@ namespace GUIUtil
     /** Convert OS specific boost path to QString through UTF-8 */
     QString PathToQString(const fs::path &path);
 
-    /** Convert enum Network to QString */
-    QString NetworkToQString(Network net);
-
-    /** Convert enum ConnectionType to QString */
-    QString ConnectionTypeToQString(ConnectionType conn_type, bool prepend_direction);
-
     /** Convert seconds into a QString with days, hours, mins, secs */
     QString formatDurationStr(std::chrono::seconds dur);
 
