@@ -15,7 +15,9 @@ static const unsigned int MAX_BLOCK_SERIALIZED_SIZE = 4000000;
 static const unsigned int MAX_BLOCK_WEIGHT = 4000000;
 /** The maximum allowed number of signature check operations in a block (network rule) */
 static const int64_t MAX_BLOCK_SIGOPS_COST = 80000;
-/** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
+/** Bitcoin's coinbase maturity. NOT the Peercoin network rule: consensus code must use
+ *  Consensus::Params::nCoinbaseMaturity (500 on mainnet, 60 on testnet and regtest).
+ *  Kept only because tests, fuzz targets and benchmarks inherited from Bitcoin use it. */
 static const int COINBASE_MATURITY = 100;
 
 static const int WITNESS_SCALE_FACTOR = 4;
