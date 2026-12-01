@@ -26,8 +26,6 @@ CNetAddr::BIP155Network CNetAddr::GetBIP155Network() const
         return BIP155Network::IPV4;
     case NET_IPV6:
         return BIP155Network::IPV6;
-    case NET_I2P:
-        return BIP155Network::I2P;
     case NET_CJDNS:
         return BIP155Network::CJDNS;
     case NET_INTERNAL:   // should have been handled before calling this function
@@ -58,14 +56,6 @@ bool CNetAddr::SetNetFromBIP155Network(uint8_t possible_bip155_net, size_t addre
         throw std::ios_base::failure(
             strprintf("BIP155 IPv6 address with length %u (should be %u)", address_size,
                       ADDR_IPV6_SIZE));
-    case BIP155Network::I2P:
-        if (address_size == ADDR_I2P_SIZE) {
-            m_net = NET_I2P;
-            return true;
-        }
-        throw std::ios_base::failure(
-            strprintf("BIP155 I2P address with length %u (should be %u)", address_size,
-                      ADDR_I2P_SIZE));
     case BIP155Network::CJDNS:
         if (address_size == ADDR_CJDNS_SIZE) {
             m_net = NET_CJDNS;
@@ -98,9 +88,6 @@ void CNetAddr::SetIP(const CNetAddr& ipIn)
         break;
     case NET_IPV6:
         assert(ipIn.m_addr.size() == ADDR_IPV6_SIZE);
-        break;
-    case NET_I2P:
-        assert(ipIn.m_addr.size() == ADDR_I2P_SIZE);
         break;
     case NET_CJDNS:
         assert(ipIn.m_addr.size() == ADDR_CJDNS_SIZE);
@@ -161,46 +148,6 @@ bool CNetAddr::SetInternal(const std::string &name)
     unsigned char hash[32] = {};
     CSHA256().Write((const unsigned char*)name.data(), name.size()).Finalize(hash);
     m_addr.assign(hash, hash + ADDR_INTERNAL_SIZE);
-    return true;
-}
-
-bool CNetAddr::SetSpecial(const std::string& addr)
-{
-    if (!ContainsNoNUL(addr)) {
-        return false;
-    }
-
-    if (SetI2P(addr)) {
-        return true;
-    }
-
-    return false;
-}
-
-bool CNetAddr::SetI2P(const std::string& addr)
-{
-    // I2P addresses that we support consist of 52 base32 characters + ".b32.i2p".
-    static constexpr size_t b32_len{52};
-    static const char* suffix{".b32.i2p"};
-    static constexpr size_t suffix_len{8};
-
-    if (addr.size() != b32_len + suffix_len || ToLower(addr.substr(b32_len)) != suffix) {
-        return false;
-    }
-
-    // Remove the ".b32.i2p" suffix and pad to a multiple of 8 chars, so DecodeBase32()
-    // can decode it.
-    const std::string b32_padded = addr.substr(0, b32_len) + "====";
-
-    auto address_bytes = DecodeBase32(b32_padded);
-
-    if (!address_bytes || address_bytes->size() != ADDR_I2P_SIZE) {
-        return false;
-    }
-
-    m_net = NET_I2P;
-    m_addr.assign(address_bytes->begin(), address_bytes->end());
-
     return true;
 }
 
@@ -317,11 +264,6 @@ bool CNetAddr::IsHeNet() const
 }
 
 /**
- * Check whether this object represents an I2P address.
- */
-bool CNetAddr::IsI2P() const { return m_net == NET_I2P; }
-
-/**
  * Check whether this object represents a CJDNS address.
  */
 bool CNetAddr::IsCJDNS() const { return m_net == NET_CJDNS; }
@@ -413,7 +355,6 @@ bool CNetAddr::IsAddrV1Compatible() const
     case NET_IPV6:
     case NET_INTERNAL:
         return true;
-    case NET_I2P:
     case NET_CJDNS:
         return false;
     case NET_UNROUTABLE: // m_net is never and should not be set to NET_UNROUTABLE
@@ -504,8 +445,6 @@ std::string CNetAddr::ToStringAddr() const
         return IPv4ToString(m_addr);
     case NET_IPV6:
         return IPv6ToString(m_addr, m_scope_id);
-    case NET_I2P:
-        return EncodeBase32(m_addr, false /* don't pad with = */) + ".b32.i2p";
     case NET_CJDNS:
         return IPv6ToString(m_addr, 0);
     case NET_INTERNAL:
@@ -663,11 +602,6 @@ int CNetAddr::GetReachabilityFrom(const CNetAddr *paddrPartner) const
         case NET_IPV4:   return REACH_IPV4;
         case NET_IPV6:   return fTunnel ? REACH_IPV6_WEAK : REACH_IPV6_STRONG; // only prefer giving our IPv6 address if it's not tunnelled
         }
-    case NET_I2P:
-        switch (ourNet) {
-        case NET_I2P: return REACH_PRIVATE;
-        default: return REACH_DEFAULT;
-        }
     case NET_CJDNS:
         switch (ourNet) {
         case NET_CJDNS: return REACH_PRIVATE;
@@ -804,7 +738,7 @@ std::string CService::ToStringAddrPort() const
 {
     const auto port_str = strprintf("%u", port);
 
-    if (IsIPv4() || IsI2P() || IsInternal()) {
+    if (IsIPv4() || IsInternal()) {
         return ToStringAddr() + ":" + port_str;
     } else {
         return "[" + ToStringAddr() + "]:" + port_str;
@@ -898,7 +832,6 @@ CSubNet::CSubNet(const CNetAddr& addr) : CSubNet()
         assert(addr.m_addr.size() <= sizeof(netmask));
         memset(netmask, 0xFF, addr.m_addr.size());
         break;
-    case NET_I2P:
     case NET_CJDNS:
         valid = true;
         break;
@@ -924,7 +857,6 @@ bool CSubNet::Match(const CNetAddr &addr) const
     case NET_IPV4:
     case NET_IPV6:
         break;
-    case NET_I2P:
     case NET_CJDNS:
     case NET_INTERNAL:
         return addr == network;
@@ -963,7 +895,6 @@ std::string CSubNet::ToString() const
         suffix = strprintf("/%u", cidr);
         break;
     }
-    case NET_I2P:
     case NET_CJDNS:
     case NET_INTERNAL:
     case NET_UNROUTABLE:

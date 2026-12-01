@@ -43,9 +43,6 @@ enum Network {
     /// IPv6
     NET_IPV6,
 
-    /// I2P
-    NET_I2P,
-
     /// CJDNS
     NET_CJDNS,
 
@@ -88,17 +85,11 @@ static constexpr size_t ADDR_IPV6_SIZE = 16;
 /// as used in BIP155, without the checksum and the version byte.
 static constexpr size_t ADDR_TORV3_SIZE = 32;
 
-/// Size of I2P address (in bytes).
-static constexpr size_t ADDR_I2P_SIZE = 32;
-
 /// Size of CJDNS address (in bytes).
 static constexpr size_t ADDR_CJDNS_SIZE = 16;
 
 /// Size of "internal" (NET_INTERNAL) address (in bytes).
 static constexpr size_t ADDR_INTERNAL_SIZE = 10;
-
-/// SAM 3.1 and earlier do not support specifying ports and force the port to 0.
-static constexpr uint16_t I2P_SAM31_PORT{0};
 
 /**
  * Network address.
@@ -138,15 +129,6 @@ public:
 
     bool SetInternal(const std::string& name);
 
-    /**
-     * Parse an I2P address and set this object to it.
-     * @param[in] addr Address to parse, for example
-     * ukeu3k5oycgaauneqgtnvselmt4yemvoilkln7jpvamvfx7dnkdq.b32.i2p.
-     * @returns Whether the operation was successful.
-     * @see CNetAddr::IsI2P()
-     */
-    bool SetSpecial(const std::string& addr);
-
     bool IsBindAny() const; // INADDR_ANY equivalent
     bool IsIPv4() const;    // IPv4 mapped address (::FFFF:0:0/96, 0.0.0.0/0)
     bool IsIPv6() const;    // IPv6 address (not mapped IPv4)
@@ -165,7 +147,6 @@ public:
     bool IsRFC6052() const; // IPv6 well-known prefix for IPv4-embedded address (64:FF9B::/96)
     bool IsRFC6145() const; // IPv6 IPv4-translated address (::FFFF:0:0:0/96) (actually defined in RFC2765)
     bool IsHeNet() const;   // IPv6 Hurricane Electric - https://he.net (2001:0470::/36)
-    bool IsI2P() const;
     bool IsCJDNS() const;
     bool IsLocal() const;
     bool IsRoutable() const;
@@ -202,7 +183,7 @@ public:
      */
     bool IsRelayable() const
     {
-        return IsIPv4() || IsIPv6() || IsI2P() || IsCJDNS();
+        return IsIPv4() || IsIPv6() || IsCJDNS();
     }
 
     /**
@@ -235,23 +216,11 @@ public:
 
 private:
     /**
-     * Parse an I2P address and set this object to it.
-     * @param[in] addr Address to parse, must be a valid C string, for example
-     * ukeu3k5oycgaauneqgtnvselmt4yemvoilkln7jpvamvfx7dnkdq.b32.i2p.
-     * @returns Whether the operation was successful.
-     * @see CNetAddr::IsI2P()
-     */
-    bool SetI2P(const std::string& addr);
-
-    /**
      * BIP155 network ids recognized by this software.
      */
     enum BIP155Network : uint8_t {
         IPV4 = 1,
         IPV6 = 2,
-        TORV2 = 3,
-        TORV3 = 4,
-        I2P = 5,
         CJDNS = 6,
     };
 
@@ -307,7 +276,6 @@ private:
             memcpy(arr, INTERNAL_IN_IPV6_PREFIX.data(), prefix_size);
             memcpy(arr + prefix_size, m_addr.data(), m_addr.size());
             return;
-        case NET_I2P:
         case NET_CJDNS:
             break;
         case NET_UNROUTABLE:
@@ -315,7 +283,7 @@ private:
             assert(false);
         } // no default case, so the compiler can warn about missing cases
 
-        // Serialize I2P and CJDNS as all-zeros.
+        // Serialize CJDNS as all-zeros.
         memset(arr, 0x0, V1_SERIALIZATION_SIZE);
     }
 

@@ -117,7 +117,7 @@ void ProtectEvictionCandidatesByRatio(std::vector<NodeEvictionCandidate>& evicti
     // have the first opportunity to recover unused slots from the previous iteration.
     struct Net { bool is_local; Network id; size_t count; };
     std::array<Net, 4> networks{
-        {{false, NET_CJDNS, 0}, {false, NET_I2P, 0}, {/*localhost=*/true, NET_MAX, 0}}};
+        {{false, NET_CJDNS, 0}, {/*localhost=*/true, NET_MAX, 0}}};
 
     // Count and store the number of eviction candidates per network.
     for (Net& n : networks) {
