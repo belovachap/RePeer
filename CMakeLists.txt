@@ -403,8 +403,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/util/strencodings.h
   src/util/string.cpp
   src/util/string.h
-  src/util/syscall_sandbox.cpp
-  src/util/syscall_sandbox.h
   src/util/syserror.cpp
   src/util/syserror.h
   src/util/system.cpp

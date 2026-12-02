@@ -14,7 +14,6 @@
 #include <util/exception.h>
 #include <util/fs.h>
 #include <util/strencodings.h>
-#include <util/syscall_sandbox.h>
 #include <util/syserror.h>
 #include <util/system.h>
 #include <util/threadnames.h>
@@ -233,7 +232,7 @@ static bool AppInit(NodeContext& node, int argc, char* argv[])
             // InitError will have been called with detailed error, which ends up on console
             return false;
         }
-        if (!AppInitParameterInteraction(args, true, node.init)) {
+        if (!AppInitParameterInteraction(args, node.init)) {
             // InitError will have been called with detailed error, which ends up on console
             return false;
         }
@@ -290,7 +289,6 @@ static bool AppInit(NodeContext& node, int argc, char* argv[])
         daemon_ep.Close();
     }
 
-    SetSyscallSandboxPolicy(SyscallSandboxPolicy::SHUTOFF);
     if (fRet) {
         // Start the information writer thread
         auto node_iface = interfaces::MakeNode(node);

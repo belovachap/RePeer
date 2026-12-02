@@ -68,7 +68,7 @@ public:
     bool baseInitialize() override
     {
         if (!AppInitBasicSetup(args())) return false;
-        if (!AppInitParameterInteraction(args(), /*use_syscall_sandbox=*/false, m_context->init)) return false;
+        if (!AppInitParameterInteraction(args(), m_context->init)) return false;
 
         m_context->kernel = std::make_unique<kernel::Context>();
         if (!AppInitSanityChecks(*m_context->kernel)) return false;
