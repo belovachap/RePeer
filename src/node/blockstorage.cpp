@@ -17,7 +17,6 @@
 #include <streams.h>
 #include <undo.h>
 #include <util/fs.h>
-#include <util/syscall_sandbox.h>
 #include <util/system.h>
 #include <validation.h>
 
@@ -670,7 +669,6 @@ public:
 
 void ThreadImport(ChainstateManager& chainman, std::vector<fs::path> vImportFiles, const ArgsManager& args, const fs::path& mempool_path)
 {
-    SetSyscallSandboxPolicy(SyscallSandboxPolicy::INITIALIZATION_LOAD_BLOCKS);
     ScheduleBatchPriority();
 
     {

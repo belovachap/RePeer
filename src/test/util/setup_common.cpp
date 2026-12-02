@@ -120,7 +120,7 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName, const std::ve
     SelectParams(chainName);
     SeedInsecureRand();
     InitLogging(*m_node.args);
-    AppInitParameterInteraction(*m_node.args, false, nullptr);
+    AppInitParameterInteraction(*m_node.args, nullptr);
     LogInstance().StartLogging();
     m_node.kernel = std::make_unique<kernel::Context>();
     SetupEnvironment();
