@@ -28,12 +28,6 @@ OptionsDialog::OptionsDialog(QWidget* parent, bool enableWallet)
 {
     ui->setupUi(this);
 
-    /* Main elements init */
-    ui->databaseCache->setMinimum(nMinDbCache);
-    ui->databaseCache->setMaximum(nMaxDbCache);
-    ui->threadsScriptVerif->setMinimum(-GetNumCores());
-    ui->threadsScriptVerif->setMaximum(MAX_SCRIPTCHECK_THREADS);
-
     /* Network elements init */
     ui->proxyIp->setEnabled(false);
     ui->proxyPort->setEnabled(false);
@@ -49,8 +43,6 @@ OptionsDialog::OptionsDialog(QWidget* parent, bool enableWallet)
     if (!enableWallet) {
         ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->tabWallet));
     }
-
-    ui->openBitcoinConfButton->setToolTip(ui->openBitcoinConfButton->toolTip().arg(PACKAGE_NAME));
 
     /* Widget-to-option mapper */
     mapper = new QDataWidgetMapper(this);
@@ -89,11 +81,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
         if (_model->isRestartRequired())
             showRestartWarning(true);
 
-        QString strLabel = _model->getOverriddenByCommandLine();
-        if (strLabel.isEmpty())
-            strLabel = tr("none");
-        ui->overriddenByCommandLineLabel->setText(strLabel);
-
         mapper->setModel(_model);
         setMapper();
         mapper->toFirst();
@@ -103,9 +90,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
 
     /* warn when one of the following settings changes by user action (placed here so init via mapper doesn't trigger them) */
 
-    /* Main */
-    connect(ui->databaseCache, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsDialog::showRestartWarning);
-    connect(ui->threadsScriptVerif, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsDialog::showRestartWarning);
     /* Wallet */
     connect(ui->spendZeroConfChange, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->splitCoins, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
@@ -120,7 +104,6 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
 {
     QWidget *tab_widget = nullptr;
     if (tab == OptionsDialog::Tab::TAB_NETWORK) tab_widget = ui->tabNetwork;
-    if (tab == OptionsDialog::Tab::TAB_MAIN) tab_widget = ui->tabMain;
     if (tab_widget && ui->tabWidget->currentWidget() != tab_widget) {
         ui->tabWidget->setCurrentWidget(tab_widget);
     }
@@ -128,9 +111,6 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
 
 void OptionsDialog::setMapper()
 {
-    /* Main */
-    mapper->addMapping(ui->threadsScriptVerif, OptionsModel::ThreadsScriptVerif);
-    mapper->addMapping(ui->databaseCache, OptionsModel::DatabaseCache);
 
     /* Wallet */
     mapper->addMapping(ui->spendZeroConfChange, OptionsModel::SpendZeroConfChange);
@@ -151,58 +131,6 @@ void OptionsDialog::setMapper()
 void OptionsDialog::setOkButtonState(bool fState)
 {
     ui->okButton->setEnabled(fState);
-}
-
-void OptionsDialog::on_resetButton_clicked()
-{
-    if (model) {
-        // confirmation dialog
-        /*: Text explaining that the settings changed will not come into effect
-            until the client is restarted. */
-        QString reset_dialog_text = tr("Client restart required to activate changes.") + "<br><br>";
-        /*: Text explaining to the user that the client's current settings
-            will be backed up at a specific location. %1 is a stand-in
-            argument for the backup location's path. */
-        reset_dialog_text.append(tr("Current settings will be backed up at \"%1\".").arg(m_client_model->dataDir()) + "<br><br>");
-        /*: Text asking the user to confirm if they would like to proceed
-            with a client shutdown. */
-        reset_dialog_text.append(tr("Client will be shut down. Do you want to proceed?"));
-        //: Window title text of pop-up window shown when the user has chosen to reset options.
-        QMessageBox::StandardButton btnRetVal = QMessageBox::question(this, tr("Confirm options reset"),
-            reset_dialog_text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-
-        if (btnRetVal == QMessageBox::Cancel)
-            return;
-
-        /* reset all options and close GUI */
-        model->Reset();
-        close();
-        Q_EMIT quitOnReset();
-    }
-}
-
-void OptionsDialog::on_openBitcoinConfButton_clicked()
-{
-    QMessageBox config_msgbox(this);
-    config_msgbox.setIcon(QMessageBox::Information);
-    //: Window title text of pop-up box that allows opening up of configuration file.
-    config_msgbox.setWindowTitle(tr("Configuration options"));
-    /*: Explanatory text about the priority order of instructions considered by client.
-        The order from high to low being: command-line, configuration file, GUI settings. */
-    config_msgbox.setText(tr("The configuration file is used to specify advanced user options which override GUI settings. "
-                             "Additionally, any command-line options will override this configuration file."));
-
-    QPushButton* open_button = config_msgbox.addButton(tr("Continue"), QMessageBox::ActionRole);
-    config_msgbox.addButton(tr("Cancel"), QMessageBox::RejectRole);
-    open_button->setDefault(true);
-
-    config_msgbox.exec();
-
-    if (config_msgbox.clickedButton() != open_button) return;
-
-    /* show an error if there was some problem opening the file */
-    if (!GUIUtil::openBitcoinConf())
-        QMessageBox::critical(this, tr("Error"), tr("The configuration file could not be opened."));
 }
 
 void OptionsDialog::on_okButton_clicked()
