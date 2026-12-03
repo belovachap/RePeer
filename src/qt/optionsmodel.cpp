@@ -30,7 +30,6 @@ static const char* SettingName(OptionsModel::OptionID option)
 {
     switch (option) {
     case OptionsModel::DatabaseCache: return "dbcache";
-    case OptionsModel::ThreadsScriptVerif: return "par";
     case OptionsModel::SpendZeroConfChange: return "spendzeroconfchange";
     case OptionsModel::Listen: return "listen";
     case OptionsModel::ProxyIP: return "proxy";
@@ -124,7 +123,7 @@ bool OptionsModel::Init(bilingual_str& error)
 
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
-    for (OptionID option : {DatabaseCache, ThreadsScriptVerif, SpendZeroConfChange,
+    for (OptionID option : {DatabaseCache, SpendZeroConfChange,
                             SplitCoins, CombineCoins, MaxMintingUtxos, Listen,
                             ProxyUse}) {
         std::string setting = SettingName(option);
@@ -313,8 +312,6 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
         return fCoinControlFeatures;
     case DatabaseCache:
         return qlonglong(SettingToInt(setting(), nDefaultDbCache));
-    case ThreadsScriptVerif:
-        return qlonglong(SettingToInt(setting(), DEFAULT_SCRIPTCHECK_THREADS));
     case Listen:
         return SettingToBool(setting(), DEFAULT_LISTEN);
     default:
@@ -405,12 +402,6 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
             setRestartRequired(true);
         }
         break;
-    case ThreadsScriptVerif:
-        if (changed()) {
-            update(static_cast<int64_t>(value.toLongLong()));
-            setRestartRequired(true);
-        }
-        break;
     case Listen:
         if (changed()) {
             update(value.toBool());
@@ -482,7 +473,6 @@ void OptionsModel::checkAndMigrate()
     };
 
     migrate_setting(DatabaseCache, "nDatabaseCache");
-    migrate_setting(ThreadsScriptVerif, "nThreadsScriptVerif");
     migrate_setting(SpendZeroConfChange, "bSpendZeroConfChange");
     migrate_setting(SplitCoins, "bSplitCoins");
     migrate_setting(CombineCoins, "bCombineCoins");

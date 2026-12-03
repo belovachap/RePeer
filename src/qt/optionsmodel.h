@@ -42,7 +42,6 @@ public:
         CoinControlFeatures,    // bool
         SubFeeFromAmount,       // bool
         CheckpointEnforce,      // bool
-        ThreadsScriptVerif,     // int
         DatabaseCache,          // int
         SpendZeroConfChange,    // bool
         SplitCoins,             // bool
