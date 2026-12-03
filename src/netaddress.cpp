@@ -79,9 +79,6 @@ void CNetAddr::SetIP(const CNetAddr& ipIn)
     case NET_IPV6:
         assert(ipIn.m_addr.size() == ADDR_IPV6_SIZE);
         break;
-    case NET_CJDNS:
-        assert(ipIn.m_addr.size() == ADDR_CJDNS_SIZE);
-        break;
     case NET_INTERNAL:
         assert(ipIn.m_addr.size() == ADDR_INTERNAL_SIZE);
         break;
@@ -104,13 +101,6 @@ void CNetAddr::SetLegacyIPv6(Span<const uint8_t> ipv6)
         // IPv4-in-IPv6
         m_net = NET_IPV4;
         skip = sizeof(IPV4_IN_IPV6_PREFIX);
-    } else if (HasPrefix(ipv6, TORV2_IN_IPV6_PREFIX)) {
-        // TORv2-in-IPv6 (unsupported). Unserialize as !IsValid(), thus ignoring them.
-        // Mimic a default-constructed CNetAddr object which is !IsValid() and thus
-        // will not be gossiped, but continue reading next addresses from the stream.
-        m_net = NET_IPV6;
-        m_addr.assign(ADDR_IPV6_SIZE, 0x0);
-        return;
     } else if (HasPrefix(ipv6, INTERNAL_IN_IPV6_PREFIX)) {
         // Internal-in-IPv6
         m_net = NET_INTERNAL;
@@ -335,8 +325,6 @@ bool CNetAddr::IsAddrV1Compatible() const
     case NET_IPV6:
     case NET_INTERNAL:
         return true;
-    case NET_CJDNS:
-        return false;
     case NET_UNROUTABLE: // m_net is never and should not be set to NET_UNROUTABLE
     case NET_MAX:        // m_net is never and should not be set to NET_MAX
         assert(false);
@@ -425,8 +413,6 @@ std::string CNetAddr::ToStringAddr() const
         return IPv4ToString(m_addr);
     case NET_IPV6:
         return IPv6ToString(m_addr, m_scope_id);
-    case NET_CJDNS:
-        return IPv6ToString(m_addr, 0);
     case NET_INTERNAL:
         return EncodeBase32(m_addr) + ".internal";
     case NET_UNROUTABLE: // m_net is never and should not be set to NET_UNROUTABLE
@@ -682,7 +668,7 @@ bool CService::GetSockAddr(struct sockaddr* paddr, socklen_t *addrlen) const
         paddrin->sin_port = htons(port);
         return true;
     }
-    if (IsIPv6() || IsCJDNS()) {
+    if (IsIPv6()) {
         if (*addrlen < (socklen_t)sizeof(struct sockaddr_in6))
             return false;
         *addrlen = sizeof(struct sockaddr_in6);
