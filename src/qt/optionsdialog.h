@@ -42,7 +42,6 @@ public:
     ~OptionsDialog();
 
     enum Tab {
-        TAB_MAIN,
         TAB_NETWORK,
     };
 

@@ -613,7 +613,7 @@ void BitcoinGUI::setWalletActionsEnabled(bool enabled)
 
 void BitcoinGUI::optionsClicked()
 {
-    openOptionsDialogWithTab(OptionsDialog::TAB_MAIN);
+    openOptionsDialogWithTab(OptionsDialog::TAB_NETWORK);
 }
 
 void BitcoinGUI::gotoOverviewPage()
