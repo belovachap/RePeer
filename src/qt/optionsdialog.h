@@ -54,7 +54,6 @@ public:
 private Q_SLOTS:
     /* set OK button state (enabled / disabled) */
     void setOkButtonState(bool fState);
-    void on_resetButton_clicked();
     void on_okButton_clicked();
     void on_cancelButton_clicked();
 
@@ -66,7 +65,6 @@ private Q_SLOTS:
 
 Q_SIGNALS:
     void proxyIpChecks(QValidatedLineEdit *pUiProxyIp, uint16_t nProxyPort);
-    void quitOnReset();
 
 private:
     Ui::OptionsDialog *ui;
