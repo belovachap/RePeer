@@ -28,10 +28,6 @@ OptionsDialog::OptionsDialog(QWidget* parent, bool enableWallet)
 {
     ui->setupUi(this);
 
-    /* Main elements init */
-    ui->databaseCache->setMinimum(nMinDbCache);
-    ui->databaseCache->setMaximum(nMaxDbCache);
-
     /* Network elements init */
     ui->proxyIp->setEnabled(false);
     ui->proxyPort->setEnabled(false);
@@ -94,8 +90,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
 
     /* warn when one of the following settings changes by user action (placed here so init via mapper doesn't trigger them) */
 
-    /* Main */
-    connect(ui->databaseCache, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsDialog::showRestartWarning);
     /* Wallet */
     connect(ui->spendZeroConfChange, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->splitCoins, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
@@ -118,8 +112,6 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
 
 void OptionsDialog::setMapper()
 {
-    /* Main */
-    mapper->addMapping(ui->databaseCache, OptionsModel::DatabaseCache);
 
     /* Wallet */
     mapper->addMapping(ui->spendZeroConfChange, OptionsModel::SpendZeroConfChange);

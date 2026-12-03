@@ -29,7 +29,6 @@ static QString GetDefaultProxyAddress();
 static const char* SettingName(OptionsModel::OptionID option)
 {
     switch (option) {
-    case OptionsModel::DatabaseCache: return "dbcache";
     case OptionsModel::SpendZeroConfChange: return "spendzeroconfchange";
     case OptionsModel::Listen: return "listen";
     case OptionsModel::ProxyIP: return "proxy";
@@ -42,22 +41,10 @@ static const char* SettingName(OptionsModel::OptionID option)
     }
 }
 
-/** Call node.updateRwSetting() with Bitcoin 22.x workaround. */
+/** Call node.updateRwSetting(). */
 static void UpdateRwSetting(interfaces::Node& node, OptionsModel::OptionID option, const std::string& suffix, const util::SettingsValue& value)
 {
-    if (value.isNum() &&
-        (option == OptionsModel::DatabaseCache)) {
-        // Write certain old settings as strings, even though they are numbers,
-        // because Bitcoin 22.x releases try to read these specific settings as
-        // strings in addOverriddenOption() calls at startup, triggering
-        // uncaught exceptions in UniValue::get_str(). These errors were fixed
-        // in later releases by https://github.com/bitcoin/bitcoin/pull/24498.
-        // If new numeric settings are added, they can be written as numbers
-        // instead of strings, because bitcoin 22.x will not try to read these.
-        node.updateRwSetting(SettingName(option) + suffix, value.getValStr());
-    } else {
-        node.updateRwSetting(SettingName(option) + suffix, value);
-    }
+    node.updateRwSetting(SettingName(option) + suffix, value);
 }
 /*
 //! Convert enabled/size values to bitcoin -prune setting.
@@ -122,7 +109,7 @@ bool OptionsModel::Init(bilingual_str& error)
 
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
-    for (OptionID option : {DatabaseCache, SpendZeroConfChange,
+    for (OptionID option : {SpendZeroConfChange,
                             SplitCoins, CombineCoins, MaxMintingUtxos, Listen,
                             ProxyUse}) {
         std::string setting = SettingName(option);
@@ -309,8 +296,6 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
         return m_use_embedded_monospaced_font;
     case CoinControlFeatures:
         return fCoinControlFeatures;
-    case DatabaseCache:
-        return qlonglong(SettingToInt(setting(), nDefaultDbCache));
     case Listen:
         return SettingToBool(setting(), DEFAULT_LISTEN);
     default:
@@ -395,12 +380,6 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
         settings.setValue("fCoinControlFeatures", fCoinControlFeatures);
         Q_EMIT coinControlFeaturesChanged(fCoinControlFeatures);
         break;
-    case DatabaseCache:
-        if (changed()) {
-            update(static_cast<int64_t>(value.toLongLong()));
-            setRestartRequired(true);
-        }
-        break;
     case Listen:
         if (changed()) {
             update(value.toBool());
@@ -471,7 +450,6 @@ void OptionsModel::checkAndMigrate()
         settings.remove(qt_name);
     };
 
-    migrate_setting(DatabaseCache, "nDatabaseCache");
     migrate_setting(SpendZeroConfChange, "bSpendZeroConfChange");
     migrate_setting(SplitCoins, "bSplitCoins");
     migrate_setting(CombineCoins, "bCombineCoins");
