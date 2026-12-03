@@ -26,8 +26,6 @@ CNetAddr::BIP155Network CNetAddr::GetBIP155Network() const
         return BIP155Network::IPV4;
     case NET_IPV6:
         return BIP155Network::IPV6;
-    case NET_CJDNS:
-        return BIP155Network::CJDNS;
     case NET_INTERNAL:   // should have been handled before calling this function
     case NET_UNROUTABLE: // m_net is never and should not be set to NET_UNROUTABLE
     case NET_MAX:        // m_net is never and should not be set to NET_MAX
@@ -56,14 +54,6 @@ bool CNetAddr::SetNetFromBIP155Network(uint8_t possible_bip155_net, size_t addre
         throw std::ios_base::failure(
             strprintf("BIP155 IPv6 address with length %u (should be %u)", address_size,
                       ADDR_IPV6_SIZE));
-    case BIP155Network::CJDNS:
-        if (address_size == ADDR_CJDNS_SIZE) {
-            m_net = NET_CJDNS;
-            return true;
-        }
-        throw std::ios_base::failure(
-            strprintf("BIP155 CJDNS address with length %u (should be %u)", address_size,
-                      ADDR_CJDNS_SIZE));
     }
 
     // Don't throw on addresses with unknown network ids (maybe from the future).
@@ -263,11 +253,6 @@ bool CNetAddr::IsHeNet() const
     return IsIPv6() && HasPrefix(m_addr, std::array<uint8_t, 4>{0x20, 0x01, 0x04, 0x70});
 }
 
-/**
- * Check whether this object represents a CJDNS address.
- */
-bool CNetAddr::IsCJDNS() const { return m_net == NET_CJDNS; }
-
 bool CNetAddr::IsLocal() const
 {
     // IPv4 loopback (127.0.0.0/8 or 0.0.0.0/8)
@@ -299,11 +284,6 @@ bool CNetAddr::IsValid() const
     // unspecified IPv6 address (::/128)
     unsigned char ipNone6[16] = {};
     if (IsIPv6() && memcmp(m_addr.data(), ipNone6, sizeof(ipNone6)) == 0) {
-        return false;
-    }
-
-    // CJDNS addresses always start with 0xfc
-    if (IsCJDNS() && (m_addr[0] != 0xFC)) {
         return false;
     }
 
@@ -498,7 +478,7 @@ bool CNetAddr::GetInAddr(struct in_addr* pipv4Addr) const
  */
 bool CNetAddr::GetIn6Addr(struct in6_addr* pipv6Addr) const
 {
-    if (!IsIPv6() && !IsCJDNS()) {
+    if (!IsIPv6()) {
         return false;
     }
     assert(sizeof(*pipv6Addr) == m_addr.size());
@@ -601,11 +581,6 @@ int CNetAddr::GetReachabilityFrom(const CNetAddr *paddrPartner) const
         case NET_TEREDO: return REACH_TEREDO;
         case NET_IPV4:   return REACH_IPV4;
         case NET_IPV6:   return fTunnel ? REACH_IPV6_WEAK : REACH_IPV6_STRONG; // only prefer giving our IPv6 address if it's not tunnelled
-        }
-    case NET_CJDNS:
-        switch (ourNet) {
-        case NET_CJDNS: return REACH_PRIVATE;
-        default: return REACH_DEFAULT;
         }
     case NET_TEREDO:
         switch(ourNet) {
@@ -832,9 +807,6 @@ CSubNet::CSubNet(const CNetAddr& addr) : CSubNet()
         assert(addr.m_addr.size() <= sizeof(netmask));
         memset(netmask, 0xFF, addr.m_addr.size());
         break;
-    case NET_CJDNS:
-        valid = true;
-        break;
     case NET_INTERNAL:
     case NET_UNROUTABLE:
     case NET_MAX:
@@ -857,7 +829,6 @@ bool CSubNet::Match(const CNetAddr &addr) const
     case NET_IPV4:
     case NET_IPV6:
         break;
-    case NET_CJDNS:
     case NET_INTERNAL:
         return addr == network;
     case NET_UNROUTABLE:
@@ -895,7 +866,6 @@ std::string CSubNet::ToString() const
         suffix = strprintf("/%u", cidr);
         break;
     }
-    case NET_CJDNS:
     case NET_INTERNAL:
     case NET_UNROUTABLE:
     case NET_MAX:
