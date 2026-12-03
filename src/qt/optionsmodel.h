@@ -63,7 +63,6 @@ public:
     bool getUseEmbeddedMonospacedFont() const { return m_use_embedded_monospaced_font; }
     bool getCoinControlFeatures() const { return fCoinControlFeatures; }
     bool getSubFeeFromAmount() const { return m_sub_fee_from_amount; }
-    const QString& getOverriddenByCommandLine() { return strOverriddenByCommandLine; }
 
     /** Whether -signer was set or not */
     bool hasSigner();
@@ -81,11 +80,6 @@ private:
     bool fCoinControlFeatures;
     bool m_sub_fee_from_amount;
 
-    /* settings that were overridden by command-line */
-    QString strOverriddenByCommandLine;
-
-    // Add option to list of GUI options overridden through command line/config file
-    void addOverriddenOption(const std::string &option);
 
     // Check settings version and upgrade default values if required
     void checkAndMigrate();

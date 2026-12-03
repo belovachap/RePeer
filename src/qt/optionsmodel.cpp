@@ -105,11 +105,6 @@ OptionsModel::OptionsModel(interfaces::Node& node, QObject *parent) :
 {
 }
 
-void OptionsModel::addOverriddenOption(const std::string &option)
-{
-    strOverriddenByCommandLine += QString::fromStdString(option) + "=" + QString::fromStdString(gArgs.GetArg(option, "")) + " ";
-}
-
 // Writes all missing QSettings with their default values
 bool OptionsModel::Init(bilingual_str& error)
 {
@@ -133,7 +128,6 @@ bool OptionsModel::Init(bilingual_str& error)
                             SplitCoins, CombineCoins, MaxMintingUtxos, Listen,
                             ProxyUse}) {
         std::string setting = SettingName(option);
-        if (node().isSettingIgnored(setting)) addOverriddenOption("-" + setting);
         try {
             getOption(option);
         } catch (const std::exception& e) {
@@ -158,10 +152,6 @@ bool OptionsModel::Init(bilingual_str& error)
     m_sub_fee_from_amount = settings.value("SubFeeFromAmount", false).toBool();
     if (!settings.contains("SplitCoins"))
         settings.setValue("SplitCoins", wallet::DEFAULT_SPLIT_COINS);
-    if (!gArgs.SoftSetBoolArg("-splitcoins", settings.value("SplitCoins").toBool()))
-        addOverriddenOption("-splitcoins");
-    if (!gArgs.SoftSetBoolArg("-combinecoins", settings.value("CombineCoins").toBool()))
-        addOverriddenOption("-combinecoins");
     if (!settings.contains("nMaxMintingUtxos"))
         settings.setValue("nMaxMintingUtxos", wallet::MAX_MINTING_UTXOS);
 
