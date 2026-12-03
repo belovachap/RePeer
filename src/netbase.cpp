@@ -86,9 +86,6 @@ enum Network ParseNetwork(const std::string& net_in) {
     std::string net = ToLower(net_in);
     if (net == "ipv4") return NET_IPV4;
     if (net == "ipv6") return NET_IPV6;
-    if (net == "cjdns") {
-        return NET_CJDNS;
-    }
     return NET_UNROUTABLE;
 }
 
@@ -98,7 +95,6 @@ std::string GetNetworkName(enum Network net)
     case NET_UNROUTABLE: return "not_publicly_routable";
     case NET_IPV4: return "ipv4";
     case NET_IPV6: return "ipv6";
-    case NET_CJDNS: return "cjdns";
     case NET_INTERNAL: return "internal";
     case NET_MAX: assert(false);
     } // no default case, so the compiler can warn about missing cases
@@ -111,7 +107,7 @@ std::vector<std::string> GetNetworkNames(bool append_unroutable)
     std::vector<std::string> names;
     for (int n = 0; n < NET_MAX; ++n) {
         const enum Network network{static_cast<Network>(n)};
-        if (network == NET_UNROUTABLE || network == NET_INTERNAL) continue;
+        if (network == NET_UNROUTABLE || network == NET_INTERNAL || network == NET_CJDNS) continue;
         names.emplace_back(GetNetworkName(network));
     }
     if (append_unroutable) {
