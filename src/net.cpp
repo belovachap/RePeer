@@ -436,7 +436,7 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
     const uint16_t default_port{Params().GetDefaultPort()};
     if (pszDest) {
         std::vector<CService> resolved;
-        if (Lookup(pszDest, resolved,  default_port, fNameLookup && !HaveNameProxy(), 256) && !resolved.empty()) {
+        if (Lookup(pszDest, resolved, default_port, fNameLookup, 256) && !resolved.empty()) {
             const CService rnd{resolved[GetRand(resolved.size())]};
             addrConnect = CAddress{rnd, NODE_NONE};
             if (!addrConnect.IsValid()) {
@@ -457,46 +457,17 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
     // Connect
     bool connected = false;
     std::unique_ptr<Sock> sock;
-    Proxy proxy;
     CAddress addr_bind;
     assert(!addr_bind.IsValid());
 
     if (addrConnect.IsValid()) {
-        const bool use_proxy{GetProxy(addrConnect.GetNetwork(), proxy)};
-        bool proxyConnectionFailed = false;
-
-        if (use_proxy) {
-            sock = CreateSock(proxy.proxy);
-            if (!sock) {
-                return nullptr;
-            }
-            connected = ConnectThroughProxy(proxy, addrConnect.ToStringAddr(), addrConnect.GetPort(),
-                                            *sock, nConnectTimeout, proxyConnectionFailed);
-        } else {
-            // no proxy needed (none set for target network)
-            sock = CreateSock(addrConnect);
-            if (!sock) {
-                return nullptr;
-            }
-            connected = ConnectSocketDirectly(addrConnect, *sock, nConnectTimeout,
-                                              conn_type == ConnectionType::MANUAL);
-        }
-        if (!proxyConnectionFailed) {
-            // If a connection to the node was attempted, and failure (if any) is not caused by a problem connecting to
-            // the proxy, mark this as an attempt.
-            addrman.Attempt(addrConnect, fCountFailure);
-        }
-    } else if (pszDest && GetNameProxy(proxy)) {
-        sock = CreateSock(proxy.proxy);
+        sock = CreateSock(addrConnect);
         if (!sock) {
             return nullptr;
         }
-        std::string host;
-        uint16_t port{default_port};
-        SplitHostPort(std::string(pszDest), port, host);
-        bool proxyConnectionFailed;
-        connected = ConnectThroughProxy(proxy, host, port, *sock, nConnectTimeout,
-                                        proxyConnectionFailed);
+        connected = ConnectSocketDirectly(addrConnect, *sock, nConnectTimeout,
+                                          conn_type == ConnectionType::MANUAL);
+        addrman.Attempt(addrConnect, fCountFailure);
     }
     if (!connected) {
         return nullptr;
@@ -1430,34 +1401,28 @@ void CConnman::ThreadDNSAddressSeed()
         }
 
         LogPrintf("Loading addresses from DNS seed %s\n", seed);
-        // If -proxy is in use, we make an ADDR_FETCH connection to the DNS resolved peer address
-        // for the base dns seed domain in chainparams
-        if (HaveNameProxy()) {
-            AddAddrFetch(seed);
+        std::vector<CNetAddr> vIPs;
+        std::vector<CAddress> vAdd;
+        ServiceFlags requiredServiceBits = GetDesirableServiceFlags(NODE_NONE);
+        std::string host = strprintf("x%x.%s", requiredServiceBits, seed);
+        CNetAddr resolveSource;
+        if (!resolveSource.SetInternal(host)) {
+            continue;
+        }
+        unsigned int nMaxIPs = 256; // Limits number of IPs learned from a DNS seed
+        if (LookupHost(host, vIPs, nMaxIPs, true)) {
+            for (const CNetAddr& ip : vIPs) {
+                CAddress addr = CAddress(CService(ip, Params().GetDefaultPort()), requiredServiceBits);
+                addr.nTime = rng.rand_uniform_delay(Now<NodeSeconds>() - 3 * 24h, -4 * 24h); // use a random age between 3 and 7 days old
+                vAdd.push_back(addr);
+                found++;
+            }
+            addrman.Add(vAdd, resolveSource);
         } else {
-            std::vector<CNetAddr> vIPs;
-            std::vector<CAddress> vAdd;
-            ServiceFlags requiredServiceBits = GetDesirableServiceFlags(NODE_NONE);
-            std::string host = strprintf("x%x.%s", requiredServiceBits, seed);
-            CNetAddr resolveSource;
-            if (!resolveSource.SetInternal(host)) {
-                continue;
-            }
-            unsigned int nMaxIPs = 256; // Limits number of IPs learned from a DNS seed
-            if (LookupHost(host, vIPs, nMaxIPs, true)) {
-                for (const CNetAddr& ip : vIPs) {
-                    CAddress addr = CAddress(CService(ip, Params().GetDefaultPort()), requiredServiceBits);
-                    addr.nTime = rng.rand_uniform_delay(Now<NodeSeconds>() - 3 * 24h, -4 * 24h); // use a random age between 3 and 7 days old
-                    vAdd.push_back(addr);
-                    found++;
-                }
-                addrman.Add(vAdd, resolveSource);
-            } else {
-                // If the seed does not support a subdomain with our desired service bits,
-                // we make an ADDR_FETCH connection to the DNS resolved peer address for the
-                // base dns seed domain in chainparams
-                AddAddrFetch(seed);
-            }
+            // If the seed does not support a subdomain with our desired service bits,
+            // we make an ADDR_FETCH connection to the DNS resolved peer address for the
+            // base dns seed domain in chainparams
+            AddAddrFetch(seed);
         }
         --seeds_right_now;
     }
@@ -2229,7 +2194,6 @@ bool CConnman::Start(CScheduler& scheduler, const Options& connOptions)
     // Start threads
     //
     assert(m_msgproc);
-    InterruptSocks5(false);
     interruptNet.reset();
     flagInterruptMsgProc = false;
 
@@ -2292,7 +2256,6 @@ void CConnman::Interrupt()
     condMsgProc.notify_all();
 
     interruptNet();
-    InterruptSocks5(true);
 
     if (semOutbound) {
         for (int i=0; i<m_max_outbound; i++) {

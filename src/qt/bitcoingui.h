@@ -108,7 +108,6 @@ private:
 
     GUIUtil::ThemedLabel* labelWalletEncryptionIcon = nullptr;
     GUIUtil::ThemedLabel* labelWalletHDStatusIcon = nullptr;
-    GUIUtil::ClickableLabel* labelProxyIcon = nullptr;
     GUIUtil::ClickableLabel* connectionsControl = nullptr;
     GUIUtil::ClickableLabel* labelBlocksIcon = nullptr;
     QLabel* progressBarLabel = nullptr;
@@ -229,8 +228,6 @@ public Q_SLOTS:
     void incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName);
 
 private:
-    /** Set the proxy-enabled icon as shown in the UI. */
-    void updateProxyIcon();
     void updateWindowTitle();
 
 public Q_SLOTS:

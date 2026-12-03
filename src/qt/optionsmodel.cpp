@@ -6,7 +6,7 @@
 
 #include <interfaces/node.h>
 #include <net.h>
-#include <netbase.h>
+
 #include <txdb.h>       // for -dbcache defaults
 #include <util/string.h>
 #include <util/system.h>
@@ -21,19 +21,12 @@
 
 #include <univalue.h>
 
-const char *DEFAULT_GUI_PROXY_HOST = "127.0.0.1";
-
-static QString GetDefaultProxyAddress();
-
 /** Map GUI option ID to node setting name. */
 static const char* SettingName(OptionsModel::OptionID option)
 {
     switch (option) {
     case OptionsModel::SpendZeroConfChange: return "spendzeroconfchange";
     case OptionsModel::Listen: return "listen";
-    case OptionsModel::ProxyIP: return "proxy";
-    case OptionsModel::ProxyPort: return "proxy";
-    case OptionsModel::ProxyUse: return "proxy";
     case OptionsModel::SplitCoins: return "splitcoins";
     case OptionsModel::CombineCoins: return "combinecoins";
     case OptionsModel::MaxMintingUtxos: return "maxmintingutxos";
@@ -77,14 +70,6 @@ static int ParsePruneSizeGB(const QVariant& prune_size)
     return std::max(1, prune_size.toInt());
 }
 */
-struct ProxySetting {
-    bool is_set;
-    QString ip;
-    QString port;
-};
-static ProxySetting ParseProxyString(const std::string& proxy);
-static std::string ProxyString(bool is_set, QString ip, QString port);
-
 OptionsModel::OptionsModel(interfaces::Node& node, QObject *parent) :
     QAbstractListModel(parent), m_node{node}
 {
@@ -110,8 +95,7 @@ bool OptionsModel::Init(bilingual_str& error)
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
     for (OptionID option : {SpendZeroConfChange,
-                            SplitCoins, CombineCoins, MaxMintingUtxos, Listen,
-                            ProxyUse}) {
+                            SplitCoins, CombineCoins, MaxMintingUtxos, Listen}) {
         std::string setting = SettingName(option);
         try {
             getOption(option);
@@ -198,37 +182,6 @@ int OptionsModel::rowCount(const QModelIndex & parent) const
     return OptionIDRowCount;
 }
 
-static ProxySetting ParseProxyString(const QString& proxy)
-{
-    static const ProxySetting default_val = {false, DEFAULT_GUI_PROXY_HOST, QString("%1").arg(DEFAULT_GUI_PROXY_PORT)};
-    // Handle the case that the setting is not set at all
-    if (proxy.isEmpty()) {
-        return default_val;
-    }
-    // contains IP at index 0 and port at index 1
-    QStringList ip_port = GUIUtil::SplitSkipEmptyParts(proxy, ":");
-    if (ip_port.size() == 2) {
-        return {true, ip_port.at(0), ip_port.at(1)};
-    } else { // Invalid: return default
-        return default_val;
-    }
-}
-
-static ProxySetting ParseProxyString(const std::string& proxy)
-{
-    return ParseProxyString(QString::fromStdString(proxy));
-}
-
-static std::string ProxyString(bool is_set, QString ip, QString port)
-{
-    return is_set ? QString(ip + ":" + port).toStdString() : "";
-}
-
-static QString GetDefaultProxyAddress()
-{
-    return QString("%1:%2").arg(DEFAULT_GUI_PROXY_HOST).arg(DEFAULT_GUI_PROXY_PORT);
-}
-
 // read QSettings values and return them
 QVariant OptionsModel::data(const QModelIndex & index, int role) const
 {
@@ -259,29 +212,6 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
 
     QSettings settings;
     switch (option) {
-    // default proxy
-    case ProxyUse:
-        return ParseProxyString(SettingToString(setting(), "")).is_set;
-    case ProxyIP: {
-        ProxySetting proxy = ParseProxyString(SettingToString(setting(), ""));
-        if (proxy.is_set) {
-            return proxy.ip;
-        } else if (suffix.empty()) {
-            return getOption(option, "-prev");
-        } else {
-            return ParseProxyString(GetDefaultProxyAddress().toStdString()).ip;
-        }
-    }
-    case ProxyPort: {
-        ProxySetting proxy = ParseProxyString(SettingToString(setting(), ""));
-        if (proxy.is_set) {
-            return proxy.port;
-        } else if (suffix.empty()) {
-            return getOption(option, "-prev");
-        } else {
-            return ParseProxyString(GetDefaultProxyAddress().toStdString()).port;
-        }
-    }
     case SpendZeroConfChange:
         return SettingToBool(setting(), wallet::DEFAULT_SPEND_ZEROCONF_CHANGE);
     case SubFeeFromAmount:
@@ -312,36 +242,6 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
     QSettings settings;
 
     switch (option) {
-
-    // default proxy
-    case ProxyUse:
-        if (changed()) {
-            if (suffix.empty() && !value.toBool()) setOption(option, true, "-prev");
-            update(ProxyString(value.toBool(), getOption(ProxyIP).toString(), getOption(ProxyPort).toString()));
-            if (suffix.empty() && value.toBool()) UpdateRwSetting(node(), option, "-prev", {});
-            if (suffix.empty()) setRestartRequired(true);
-        }
-        break;
-    case ProxyIP:
-        if (changed()) {
-            if (suffix.empty() && !getOption(ProxyUse).toBool()) {
-                setOption(option, value, "-prev");
-            } else {
-                update(ProxyString(true, value.toString(), getOption(ProxyPort).toString()));
-            }
-            if (suffix.empty() && getOption(ProxyUse).toBool()) setRestartRequired(true);
-        }
-        break;
-    case ProxyPort:
-        if (changed()) {
-            if (suffix.empty() && !getOption(ProxyUse).toBool()) {
-                setOption(option, value, "-prev");
-            } else {
-                update(ProxyString(true, getOption(ProxyIP).toString(), value.toString()));
-            }
-            if (suffix.empty() && getOption(ProxyUse).toBool()) setRestartRequired(true);
-        }
-        break;
     case SpendZeroConfChange:
         if (changed()) {
             update(value.toBool());
@@ -428,24 +328,12 @@ void OptionsModel::checkAndMigrate()
         settings.setValue(strSettingsVersionKey, CLIENT_VERSION);
     }
 
-    // Overwrite the 'addrProxy' setting in case it has been set to an illegal
-    // default value (see issue #12623; PR #12650).
-    if (settings.contains("addrProxy") && settings.value("addrProxy").toString().endsWith("%2")) {
-        settings.setValue("addrProxy", GetDefaultProxyAddress());
-    }
-
     // Migrate and delete legacy GUI settings that have now moved to <datadir>/settings.json.
     auto migrate_setting = [&](OptionID option, const QString& qt_name) {
         if (!settings.contains(qt_name)) return;
         QVariant value = settings.value(qt_name);
         if (node().getPersistentSetting(SettingName(option)).isNull()) {
-            if (option == ProxyIP) {
-                ProxySetting parsed = ParseProxyString(value.toString());
-                setOption(ProxyIP, parsed.ip);
-                setOption(ProxyPort, parsed.port);
-            } else {
-                setOption(option, value);
-            }
+            setOption(option, value);
         }
         settings.remove(qt_name);
     };
@@ -454,8 +342,6 @@ void OptionsModel::checkAndMigrate()
     migrate_setting(SplitCoins, "bSplitCoins");
     migrate_setting(CombineCoins, "bCombineCoins");
     migrate_setting(Listen, "fListen");
-    migrate_setting(ProxyIP, "addrProxy");
-    migrate_setting(ProxyUse, "fUseProxy");
 
     // In case migrating QSettings caused any settings value to change, rerun
     // parameter interaction code to update other settings. This is particularly

@@ -18,9 +18,6 @@ namespace interfaces {
 class Node;
 }
 
-extern const char *DEFAULT_GUI_PROXY_HOST;
-static constexpr uint16_t DEFAULT_GUI_PROXY_PORT = 9050;
-
 /** Interface from Qt to configuration data structure for Bitcoin client.
    To Qt, the options are presented as a list with the different options
    laid out vertically.
@@ -35,9 +32,6 @@ public:
     explicit OptionsModel(interfaces::Node& node, QObject *parent = nullptr);
 
     enum OptionID {
-        ProxyUse,               // bool
-        ProxyIP,                // QString
-        ProxyPort,              // int
         UseEmbeddedMonospacedFont, // bool
         CoinControlFeatures,    // bool
         SubFeeFromAmount,       // bool
