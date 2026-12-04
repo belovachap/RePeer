@@ -8,7 +8,7 @@
 #include <consensus/amount.h>          // For CAmount
 #include <net.h>                       // For NodeId
 #include <net_types.h>                 // For banmap_t
-#include <netaddress.h>                // For Network
+#include <netaddress.h>                // For CNetAddr, CSubNet
 #include <netbase.h>                   // For ConnectionDirection
 #include <support/allocators/secure.h> // For SecureString
 #include <util/settings.h>             // For util::SettingsValue
@@ -29,7 +29,6 @@ class BanMan;
 class CNodeStats;
 class Coin;
 class UniValue;
-class Proxy;
 enum class SynchronizationState;
 enum class TransactionError;
 struct CNodeStateStats;
@@ -105,9 +104,6 @@ public:
     //! Clear all settings in <datadir>/settings.json and store a backup of
     //! previous settings in <datadir>/settings.json.bak.
     virtual void resetSettings() = 0;
-
-    //! Get proxy.
-    virtual bool getProxy(Network net, Proxy& proxy_info) = 0;
 
     //! Get number of connections.
     virtual size_t getNodeCount(ConnectionDirection flags) = 0;
