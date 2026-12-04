@@ -148,8 +148,6 @@ private:
     ModalOverlay* modalOverlay = nullptr;
     InformationWindow* informationWindow = nullptr;
 
-    QMenu* m_network_context_menu = new QMenu(this);
-
 #ifdef Q_OS_MACOS
     CAppNapInhibitor* m_app_nap_inhibitor = nullptr;
 #endif
