@@ -9,7 +9,6 @@
 
 #include <interfaces/node.h>
 #include <validation.h> // for DEFAULT_SCRIPTCHECK_THREADS and MAX_SCRIPTCHECK_THREADS
-#include <netbase.h>
 #include <txdb.h> // for -dbcache defaults
 #include <util/system.h>
 
@@ -17,7 +16,6 @@
 
 #include <QDataWidgetMapper>
 #include <QDir>
-#include <QIntValidator>
 #include <QLocale>
 #include <QMessageBox>
 #include <QTimer>
@@ -27,15 +25,6 @@ OptionsDialog::OptionsDialog(QWidget* parent, bool enableWallet)
       ui(new Ui::OptionsDialog)
 {
     ui->setupUi(this);
-
-    /* Network elements init */
-    ui->proxyIp->setEnabled(false);
-    ui->proxyPort->setEnabled(false);
-    ui->proxyPort->setValidator(new QIntValidator(1, 65535, this));
-
-    connect(ui->connectSocks, &QPushButton::toggled, ui->proxyIp, &QWidget::setEnabled);
-    connect(ui->connectSocks, &QPushButton::toggled, ui->proxyPort, &QWidget::setEnabled);
-    connect(ui->connectSocks, &QPushButton::toggled, this, &OptionsDialog::updateProxyValidationState);
 
     /* Window elements init */
 
@@ -52,11 +41,6 @@ OptionsDialog::OptionsDialog(QWidget* parent, bool enableWallet)
     GUIUtil::ItemDelegate* delegate = new GUIUtil::ItemDelegate(mapper);
     connect(delegate, &GUIUtil::ItemDelegate::keyEscapePressed, this, &OptionsDialog::reject);
     mapper->setItemDelegate(delegate);
-
-    /* setup/change UI elements when proxy IPs are invalid/valid */
-    ui->proxyIp->setCheckValidator(new ProxyAddressValidator(parent));
-    connect(ui->proxyIp, &QValidatedLineEdit::validationDidChange, this, &OptionsDialog::updateProxyValidationState);
-    connect(ui->proxyPort, &QLineEdit::textChanged, this, &OptionsDialog::updateProxyValidationState);
 
     GUIUtil::handleCloseWindowShortcut(this);
 }
@@ -85,7 +69,7 @@ void OptionsDialog::setModel(OptionsModel *_model)
         setMapper();
         mapper->toFirst();
 
-        updateDefaultProxyNets();
+
     }
 
     /* warn when one of the following settings changes by user action (placed here so init via mapper doesn't trigger them) */
@@ -97,7 +81,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
     connect(ui->maxMintingUtxos, &QLineEdit::textChanged, [this]{ showRestartWarning(); });
     /* Network */
     connect(ui->allowIncoming, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
-    connect(ui->connectSocks, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
 }
 
 void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
@@ -123,21 +106,12 @@ void OptionsDialog::setMapper()
     /* Network */
     mapper->addMapping(ui->allowIncoming, OptionsModel::Listen);
 
-    mapper->addMapping(ui->connectSocks, OptionsModel::ProxyUse);
-    mapper->addMapping(ui->proxyIp, OptionsModel::ProxyIP);
-    mapper->addMapping(ui->proxyPort, OptionsModel::ProxyPort);
-}
-
-void OptionsDialog::setOkButtonState(bool fState)
-{
-    ui->okButton->setEnabled(fState);
 }
 
 void OptionsDialog::on_okButton_clicked()
 {
     mapper->submit();
     accept();
-    updateDefaultProxyNets();
 }
 
 void OptionsDialog::on_cancelButton_clicked()
@@ -170,50 +144,3 @@ void OptionsDialog::clearStatusLabel()
     }
 }
 
-void OptionsDialog::updateProxyValidationState()
-{
-    if (ui->proxyIp->isValid() && (!ui->proxyPort->isEnabled() || ui->proxyPort->text().toInt() > 0))
-    {
-        setOkButtonState(true);
-        clearStatusLabel();
-    }
-    else
-    {
-        setOkButtonState(false);
-        ui->statusLabel->setStyleSheet("QLabel { color: red; }");
-        ui->statusLabel->setText(tr("The supplied proxy address is invalid."));
-    }
-}
-
-void OptionsDialog::updateDefaultProxyNets()
-{
-    CNetAddr ui_proxy_netaddr;
-    LookupHost(ui->proxyIp->text().toStdString(), ui_proxy_netaddr, /*fAllowLookup=*/false);
-    const CService ui_proxy{ui_proxy_netaddr, ui->proxyPort->text().toUShort()};
-
-    Proxy proxy;
-    bool has_proxy;
-
-    has_proxy = model->node().getProxy(NET_IPV4, proxy);
-    ui->proxyReachIPv4->setChecked(has_proxy && proxy.proxy == ui_proxy);
-
-    has_proxy = model->node().getProxy(NET_IPV6, proxy);
-    ui->proxyReachIPv6->setChecked(has_proxy && proxy.proxy == ui_proxy);
-}
-
-ProxyAddressValidator::ProxyAddressValidator(QObject *parent) :
-QValidator(parent)
-{
-}
-
-QValidator::State ProxyAddressValidator::validate(QString &input, int &pos) const
-{
-    Q_UNUSED(pos);
-    // Validate the proxy
-    CService serv(LookupNumeric(input.toStdString(), DEFAULT_GUI_PROXY_PORT));
-    Proxy addrProxy = Proxy(serv, true);
-    if (addrProxy.IsValid())
-        return QValidator::Acceptable;
-
-    return QValidator::Invalid;
-}

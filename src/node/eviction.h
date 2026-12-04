@@ -48,16 +48,11 @@ struct NodeEvictionCandidate {
  * that start later.
  *
  * Half of these protected spots (1/4 of the total) are reserved for the
- * following categories of peers, sorted by longest uptime, even if they're not
- * longest uptime overall:
- *
- * - I2P peers
- *
- * - CJDNS peers
- *
- * This helps protect these privacy network peers, which tend to be otherwise
- * disadvantaged under our eviction criteria for their higher min ping times
- * relative to IPv4/IPv6 peers, and favorise the diversity of peer connections.
+ * localhost peers, sorted by longest uptime, even if they're not longest uptime
+ * overall. This helps protect these higher-latency peers, which tend to be
+ * otherwise disadvantaged under our eviction criteria for their higher min ping
+ * times relative to IPv4/IPv6 peers, and favorise the diversity of peer
+ * connections.
  */
 void ProtectEvictionCandidatesByRatio(std::vector<NodeEvictionCandidate>& vEvictionCandidates);
 

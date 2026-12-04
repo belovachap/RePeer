@@ -43,9 +43,6 @@ enum Network {
     /// IPv6
     NET_IPV6,
 
-    /// CJDNS
-    NET_CJDNS,
-
     /// A set of addresses that represent the hash of a string or FQDN. We use
     /// them in AddrMan to keep track of which DNS seeds were used.
     NET_INTERNAL,
@@ -58,13 +55,6 @@ enum Network {
 /// Used when (un)serializing addresses in ADDRv1 format (pre-BIP155).
 static const std::array<uint8_t, 12> IPV4_IN_IPV6_PREFIX{
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF};
-
-/// Prefix of an IPv6 address when it contains an embedded TORv2 address.
-/// Used when (un)serializing addresses in ADDRv1 format (pre-BIP155).
-/// Such dummy IPv6 addresses are guaranteed to not be publicly routable as they
-/// fall under RFC4193's fc00::/7 subnet allocated to unique-local addresses.
-static const std::array<uint8_t, 6> TORV2_IN_IPV6_PREFIX{
-    0xFD, 0x87, 0xD8, 0x7E, 0xEB, 0x43};
 
 /// Prefix of an IPv6 address when it contains an embedded "internal" address.
 /// Used when (un)serializing addresses in ADDRv1 format (pre-BIP155).
@@ -80,13 +70,6 @@ static constexpr size_t ADDR_IPV4_SIZE = 4;
 
 /// Size of IPv6 address (in bytes).
 static constexpr size_t ADDR_IPV6_SIZE = 16;
-
-/// Size of TORv3 address (in bytes). This is the length of just the address
-/// as used in BIP155, without the checksum and the version byte.
-static constexpr size_t ADDR_TORV3_SIZE = 32;
-
-/// Size of CJDNS address (in bytes).
-static constexpr size_t ADDR_CJDNS_SIZE = 16;
 
 /// Size of "internal" (NET_INTERNAL) address (in bytes).
 static constexpr size_t ADDR_INTERNAL_SIZE = 10;
@@ -147,7 +130,6 @@ public:
     bool IsRFC6052() const; // IPv6 well-known prefix for IPv4-embedded address (64:FF9B::/96)
     bool IsRFC6145() const; // IPv6 IPv4-translated address (::FFFF:0:0:0/96) (actually defined in RFC2765)
     bool IsHeNet() const;   // IPv6 Hurricane Electric - https://he.net (2001:0470::/36)
-    bool IsCJDNS() const;
     bool IsLocal() const;
     bool IsRoutable() const;
     bool IsInternal() const;
@@ -183,7 +165,7 @@ public:
      */
     bool IsRelayable() const
     {
-        return IsIPv4() || IsIPv6() || IsCJDNS();
+        return IsIPv4() || IsIPv6();
     }
 
     /**
@@ -221,7 +203,6 @@ private:
     enum BIP155Network : uint8_t {
         IPV4 = 1,
         IPV6 = 2,
-        CJDNS = 6,
     };
 
     /**
@@ -276,14 +257,12 @@ private:
             memcpy(arr, INTERNAL_IN_IPV6_PREFIX.data(), prefix_size);
             memcpy(arr + prefix_size, m_addr.data(), m_addr.size());
             return;
-        case NET_CJDNS:
-            break;
         case NET_UNROUTABLE:
         case NET_MAX:
             assert(false);
         } // no default case, so the compiler can warn about missing cases
 
-        // Serialize CJDNS as all-zeros.
+        // Serialize as all-zeros.
         memset(arr, 0x0, V1_SERIALIZATION_SIZE);
     }
 
@@ -388,13 +367,12 @@ private:
                 return;
             }
 
-            if (!HasPrefix(m_addr, IPV4_IN_IPV6_PREFIX) &&
-                !HasPrefix(m_addr, TORV2_IN_IPV6_PREFIX)) {
+            if (!HasPrefix(m_addr, IPV4_IN_IPV6_PREFIX)) {
                 return;
             }
 
-            // IPv4 and TORv2 are not supposed to be embedded in IPv6 (like in V1
-            // encoding). Unserialize as !IsValid(), thus ignoring them.
+            // IPv4 is not supposed to be embedded in IPv6 (like in V1
+            // encoding). Unserialize as !IsValid(), thus ignoring it.
         } else {
             // If we receive an unknown BIP155 network id (from the future?) then
             // ignore the address - unserialize as !IsValid().
@@ -488,7 +466,6 @@ public:
     }
 
     friend class CServiceHash;
-    friend CService MaybeFlipIPv6toCJDNS(const CService& service);
 };
 
 class CServiceHash
