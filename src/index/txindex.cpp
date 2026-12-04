@@ -105,3 +105,33 @@ bool TxIndex::FindTxPosition(const uint256& txid, CDiskTxPos& pos) const
 {
     return m_db->ReadTxPos(txid, pos);
 }
+
+bool TxIndex::GetCachedTx(const uint256& txid, const CDiskTxPos& pos, CBlockHeader& header, CTransactionRef& tx) const
+{
+    LOCK(m_tx_cache_mutex);
+    const auto it = m_tx_cache.find(txid);
+    if (it == m_tx_cache.end()) return false;
+    const CachedTx& entry = it->second;
+    // An entry is only valid for the block it was read from. After a reorg the
+    // index reports a different position for the transaction, and the header
+    // cached for the old block must not be used.
+    if (entry.pos.nFile != pos.nFile || entry.pos.nPos != pos.nPos || entry.pos.nTxOffset != pos.nTxOffset) {
+        return false;
+    }
+    header = entry.header;
+    tx = entry.tx;
+    return true;
+}
+
+void TxIndex::CacheTx(const uint256& txid, const CDiskTxPos& pos, const CBlockHeader& header, const CTransactionRef& tx)
+{
+    // Never cache data that does not belong to txid.
+    if (!tx || tx->GetHash() != txid) return;
+
+    LOCK(m_tx_cache_mutex);
+    // Keep memory use bounded. Entries are cheap to rebuild from disk.
+    if (m_tx_cache.size() >= MAX_TX_CACHE_ENTRIES && m_tx_cache.count(txid) == 0) {
+        m_tx_cache.clear();
+    }
+    m_tx_cache.insert_or_assign(txid, CachedTx{pos, header, tx});
+}
