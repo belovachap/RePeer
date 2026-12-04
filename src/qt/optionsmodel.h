@@ -33,7 +33,6 @@ public:
 
     enum OptionID {
         UseEmbeddedMonospacedFont, // bool
-        CoinControlFeatures,    // bool
         CheckpointEnforce,      // bool
         SpendZeroConfChange,    // bool
         SplitCoins,             // bool
@@ -51,7 +50,6 @@ public:
     QVariant getOption(OptionID option, const std::string& suffix="") const;
     bool setOption(OptionID option, const QVariant& value, const std::string& suffix="");
     bool getUseEmbeddedMonospacedFont() const { return m_use_embedded_monospaced_font; }
-    bool getCoinControlFeatures() const { return fCoinControlFeatures; }
 
     /** Whether -signer was set or not */
     bool hasSigner();
@@ -66,14 +64,12 @@ private:
     interfaces::Node& m_node;
     /* Qt-only settings */
     bool m_use_embedded_monospaced_font;
-    bool fCoinControlFeatures;
 
 
     // Check settings version and upgrade default values if required
     void checkAndMigrate();
 
 Q_SIGNALS:
-    void coinControlFeaturesChanged(bool);
     void useEmbeddedMonospacedFontChanged(bool);
 };
 

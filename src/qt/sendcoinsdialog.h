@@ -47,9 +47,6 @@ public:
 
     void setAddress(const QString &address);
 
-    // Only used for testing-purposes
-    wallet::CCoinControl* getCoinControl() { return m_coin_control.get(); }
-
 public Q_SLOTS:
     void clear();
     void reject() override;
@@ -65,7 +62,6 @@ private:
     Ui::SendCoinsDialog *ui;
     ClientModel* clientModel{nullptr};
     WalletModel* model{nullptr};
-    std::unique_ptr<wallet::CCoinControl> m_coin_control;
     std::unique_ptr<WalletModelTransaction> m_current_transaction;
     bool fNewRecipientAllowed{true};
     const PlatformStyle *platformStyle;
@@ -82,18 +78,6 @@ private Q_SLOTS:
     void removeEntry(SendCoinsEntry* entry);
     void useAvailableBalance(SendCoinsEntry* entry);
     void refreshBalance();
-    void coinControlFeatureChanged(bool);
-    void coinControlButtonClicked();
-    void coinControlChangeChecked(Qt::CheckState);
-    void coinControlChangeEdited(const QString &);
-    void coinControlUpdateLabels();
-    void coinControlClipboardQuantity();
-    void coinControlClipboardAmount();
-    void coinControlClipboardFee();
-    void coinControlClipboardAfterFee();
-    void coinControlClipboardBytes();
-    void coinControlClipboardLowOutput();
-    void coinControlClipboardChange();
     void updateNumberOfBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, bool headers, SynchronizationState sync_state);
 
 Q_SIGNALS:

@@ -89,7 +89,6 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->splitCoins, OptionsModel::SplitCoins);
     mapper->addMapping(ui->combineCoins, OptionsModel::CombineCoins);
     mapper->addMapping(ui->maxMintingUtxos, OptionsModel::MaxMintingUtxos);
-    mapper->addMapping(ui->coinControlFeatures, OptionsModel::CoinControlFeatures);
 
 }
 

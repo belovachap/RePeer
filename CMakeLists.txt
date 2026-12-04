@@ -532,10 +532,6 @@ set(REPEER-QT_SOURCE_FILES
   src/qt/bitcoinunits.h
   src/qt/clientmodel.cpp
   src/qt/clientmodel.h
-  src/qt/coincontroldialog.cpp
-  src/qt/coincontroldialog.h
-  src/qt/coincontroltreewidget.cpp
-  src/qt/coincontroltreewidget.h
   src/qt/createwalletdialog.cpp
   src/qt/createwalletdialog.h
   src/qt/csvmodelwriter.cpp
