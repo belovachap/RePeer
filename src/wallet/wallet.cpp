@@ -3040,18 +3040,14 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
 
         CBlockHeader header;
         CTransactionRef tx;
-        auto it = g_txindex->cachedTxs.find(pcoin->outpoint.hash);
-        if (it != g_txindex->cachedTxs.end()) {
-            header = it->second.first;
-            tx = it->second.second;
-        } else {
+        if (!g_txindex->GetCachedTx(pcoin->outpoint.hash, postx, header, tx)) {
             try {
                     // Read block header
                     CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
                     file >> header;
                     fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
                     file >> tx;
-                    g_txindex->cachedTxs[pcoin->outpoint.hash]=std::pair(header,tx);
+                    g_txindex->CacheTx(pcoin->outpoint.hash, postx, header, tx);
                 } catch (std::exception &e) {
                     return error("%s() : deserialize or I/O error in CreateCoinStake()", __PRETTY_FUNCTION__);
                 }

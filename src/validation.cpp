@@ -4868,23 +4868,20 @@ bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, uint64_t& n
         CDiskTxPos postx;
         CBlockHeader header;
         CTransactionRef txPrev;
-        auto it = g_txindex->cachedTxs.find(prevout.hash);
-        if (it != g_txindex->cachedTxs.end()) {
-            header = it->second.first;
-            txPrev = it->second.second;
-        } else {
-            if (g_txindex->FindTxPosition(prevout.hash, postx)) {
-                CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
-                try {
-                    file >> header;
-                    fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
-                    file >> txPrev;
-                } catch (std::exception &e) {
-                    return error("%s() : deserialize or I/O error in GetCoinAge()", __PRETTY_FUNCTION__);
-                }
-            } else
-                return error("%s() : tx missing in tx index in GetCoinAge()", __PRETTY_FUNCTION__);
-            g_txindex->cachedTxs[prevout.hash] = std::pair(header,txPrev);
+        if (!g_txindex->FindTxPosition(prevout.hash, postx))
+            return error("%s() : tx missing in tx index in GetCoinAge()", __PRETTY_FUNCTION__);
+        // A cached entry is only used for the position the index reports now, so
+        // one left over from before a reorg is never returned.
+        if (!g_txindex->GetCachedTx(prevout.hash, postx, header, txPrev)) {
+            CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
+            try {
+                file >> header;
+                fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
+                file >> txPrev;
+            } catch (std::exception &e) {
+                return error("%s() : deserialize or I/O error in GetCoinAge()", __PRETTY_FUNCTION__);
+            }
+            g_txindex->CacheTx(prevout.hash, postx, header, txPrev);
         }
 
         if (txPrev->GetHash() != prevout.hash)

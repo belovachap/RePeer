@@ -8,6 +8,12 @@
 #include <index/base.h>
 #include <index/disktxpos.h>
 #include <primitives/block.h>
+#include <primitives/transaction.h>
+#include <sync.h>
+#include <uint256.h>
+
+#include <cstddef>
+#include <map>
 
 static constexpr bool DEFAULT_TXINDEX{false};
 
@@ -47,7 +53,35 @@ public:
     bool FindTx(const uint256& tx_hash, uint256& block_hash, CTransactionRef& tx) const;
 
     bool FindTxPosition(const uint256& txid, CDiskTxPos& pos) const;
-    std::map<uint256,std::pair<CBlockHeader,CTransactionRef>> cachedTxs;
+
+    /// Look up the cached transaction and the header of the block containing
+    /// it (peercoin: used by the coin age and stake kernel checks).
+    ///
+    /// @param[in]   txid    The hash of the transaction.
+    /// @param[in]   pos     The position the index reports for txid right now.
+    ///                      An entry cached for another position (the
+    ///                      transaction moved to a different block in a
+    ///                      reorg) is not returned.
+    /// @param[out]  header  The header of the block at pos.
+    /// @param[out]  tx      The transaction itself.
+    /// @return  true on a cache hit, false otherwise
+    bool GetCachedTx(const uint256& txid, const CDiskTxPos& pos, CBlockHeader& header, CTransactionRef& tx) const EXCLUSIVE_LOCKS_REQUIRED(!m_tx_cache_mutex);
+
+    /// Remember the block header and transaction that were read from disk at pos.
+    void CacheTx(const uint256& txid, const CDiskTxPos& pos, const CBlockHeader& header, const CTransactionRef& tx) EXCLUSIVE_LOCKS_REQUIRED(!m_tx_cache_mutex);
+
+private:
+    struct CachedTx {
+        CDiskTxPos pos;
+        CBlockHeader header;
+        CTransactionRef tx;
+    };
+
+    /// Upper bound on cached entries. The cache is emptied when it is reached.
+    static constexpr size_t MAX_TX_CACHE_ENTRIES{10000};
+
+    mutable Mutex m_tx_cache_mutex;
+    std::map<uint256, CachedTx> m_tx_cache GUARDED_BY(m_tx_cache_mutex);
 };
 
 /// The global transaction index, used in GetTransaction. May be null.
