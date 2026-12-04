@@ -243,8 +243,3 @@ void ClientModel::unsubscribeFromCoreSignals()
     m_handler_notify_header_tip->disconnect();
 }
 
-bool ClientModel::getProxyInfo(std::string& ip_port) const
-{
-    // Proxy information is no longer exposed by the node interface.
-    return false;
-}
