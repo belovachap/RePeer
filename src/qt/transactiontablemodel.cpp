@@ -413,22 +413,19 @@ QVariant TransactionTableModel::txAddressDecoration(const TransactionRecord *wtx
 
 QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, bool tooltip) const
 {
-    QString address;
-    switch(wtx->type)
-    {
+    switch (wtx->type) {
     case TransactionRecord::RecvFromOther:
-        address = QString::fromStdString(wtx->address);
-        break;
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::SendToAddress:
+    case TransactionRecord::SendToOther:
     case TransactionRecord::Generated:
     case TransactionRecord::StakeMint:
-    case TransactionRecord::SendToOther:
-        address = QString::fromStdString(wtx->address);
         break;
     default:
         return tr("(n/a)");
     }
+
+    QString address = QString::fromStdString(wtx->address);
     if (!tooltip && address.length() > 17) {
         address = address.left(11) + "..." + address.right(6);
     }

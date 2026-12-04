@@ -545,9 +545,11 @@ util::Result<SelectionResult> ChooseSelectionResult(const CAmount& nTargetValue,
     }
 
     std::vector<SelectionResult> eligible_results;
-    std::copy_if(results.begin(), results.end(), std::back_inserter(eligible_results), [coin_selection_params](const SelectionResult& result) {
-        const auto initWeight{coin_selection_params.tx_noinputs_size * WITNESS_SCALE_FACTOR};
-        return coin_selection_params.m_coinstake ? true : initWeight + result.GetWeight() <= static_cast<int>(MAX_STANDARD_TX_WEIGHT);
+    const auto init_weight{coin_selection_params.tx_noinputs_size * WITNESS_SCALE_FACTOR};
+    std::copy_if(results.begin(), results.end(), std::back_inserter(eligible_results),
+                 [&coin_selection_params, init_weight](const SelectionResult& result) {
+        return coin_selection_params.m_coinstake ||
+               init_weight + result.GetWeight() <= static_cast<int>(MAX_STANDARD_TX_WEIGHT);
     });
 
     if (eligible_results.empty()) {
@@ -670,7 +672,8 @@ util::Result<SelectionResult> AutomaticCoinSelection(const CWallet& wallet, Coin
             if (group.m_ancestors >= max_ancestors || group.m_descendants >= max_descendants) total_unconf_long_chain += group.GetSelectionAmount();
         }
 
-        if (CAmount total_amount = available_coins.GetTotalAmount() - total_discarded < value_to_select) {
+        const CAmount total_amount = available_coins.GetTotalAmount() - total_discarded;
+        if (total_amount < value_to_select) {
             // Special case, too-long-mempool cluster.
             if (total_amount + total_unconf_long_chain > value_to_select) {
                 return util::Result<SelectionResult>({_("Unconfirmed UTXOs are available, but spending them creates a chain of transactions that will be rejected by the mempool")});

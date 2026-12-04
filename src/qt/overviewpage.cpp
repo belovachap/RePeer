@@ -54,7 +54,6 @@ public:
         QRect labelRect(mainRect.left() + xspace, mainRect.top()+ypad+quarterheight, mainRect.width() - xspace, quarterheight);
         QRect addressRect(mainRect.left() + xspace, mainRect.top()+ypad+2*quarterheight, mainRect.width() - xspace, quarterheight);
         QRect hashRect(mainRect.left() + xspace, mainRect.top()+ypad+3*quarterheight, mainRect.width() - xspace, quarterheight);
-        icon = QIcon(icon);
         icon.paint(painter, decorationRect);
 
         QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
@@ -69,9 +68,8 @@ public:
         }
         qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
         bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
-        QVariant value = index.data(Qt::ForegroundRole);
         QColor foreground = QColor(0x4b, 0x4b, 0x4b);
-        QFont font = QFont();
+        QFont font;
         font.setPixelSize(14);
 
         painter->setPen(foreground);
@@ -101,8 +99,6 @@ public:
             foreground = COLOR_POSITIVE;
         }
         painter->setPen(foreground);
-        font.setPixelSize(14);
-        painter->setFont(font);
         QString amountText = BitcoinUnits::formatWithUnit(unit, amount, true, BitcoinUnits::SeparatorStyle::ALWAYS);
         if(!confirmed)
         {
@@ -198,7 +194,7 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
     ui->labelTotal->setText(BitcoinUnits::formatWithUnit(unit, balances.balance + balances.unconfirmed_balance + balances.immature_balance, false, BitcoinUnits::SeparatorStyle::ALWAYS, true));
     // only show immature (newly mined) balance if it's non-zero, so as not to complicate things
     // for the non-mining users
-    bool showImmature = balances.immature_balance != 0;// || balances.stake != 0;
+    const bool showImmature = balances.immature_balance != 0;
     ui->labelImmature->setVisible(showImmature);
     ui->labelImmatureText->setVisible(showImmature);
 }

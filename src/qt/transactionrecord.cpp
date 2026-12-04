@@ -43,17 +43,14 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
         if (!nDebit)
             nDebit = wtx.tx->GetValueOut() - nCredit;
         TransactionRecord sub(hash, nTime, TransactionRecord::StakeMint, "", -nDebit, wtx.tx->GetValueOut());
+        // A coinstake pays the stake to output 1, and the mint to output 2 when
+        // output 1 is empty.
+        const unsigned int mint_index = wtx.tx->vout[1].nValue == 0 ? 2 : 1;
         CTxDestination address;
-        const CTxOut& txout = wtx.tx->vout[1];
-        isminetype mine = wtx.txout_is_mine[1];
-        if (wtx.tx->vout[1].nValue == 0) {
-            const CTxOut& txout2 = wtx.tx->vout[2];
-            mine = wtx.txout_is_mine[2];
-            if(ExtractDestination(txout2.scriptPubKey, address) && wtx.txout_address_is_mine[2])
-                sub.address = EncodeDestination(address);
-        }
-        else if(ExtractDestination(txout.scriptPubKey, address) && wtx.txout_address_is_mine[1])
+        if (wtx.txout_address_is_mine[mint_index] &&
+            ExtractDestination(wtx.tx->vout[mint_index].scriptPubKey, address)) {
             sub.address = EncodeDestination(address);
+        }
 
         parts.append(sub);
     }
@@ -112,8 +109,6 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             //
             // Debit
             //
-            CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
-
             for (unsigned int nOut = 0; nOut < wtx.tx->vout.size(); nOut++)
             {
                 const CTxOut& txout = wtx.tx->vout[nOut];
