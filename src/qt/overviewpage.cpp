@@ -46,27 +46,45 @@ public:
 
         QIcon icon = qvariant_cast<QIcon>(index.data(TransactionTableModel::RawDecorationRole));
         QRect mainRect = option.rect;
-        QRect decorationRect(mainRect.topLeft(), QSize(DECORATION_SIZE, DECORATION_SIZE));
+        QRect decorationRect(mainRect.left(), mainRect.top() + (mainRect.height() - DECORATION_SIZE) / 2, DECORATION_SIZE, DECORATION_SIZE);
         int xspace = DECORATION_SIZE + 8;
         int ypad = 12;
-        int halfheight = (mainRect.height() - 2*ypad)/2;
-        QRect amountRect(mainRect.left() + xspace, mainRect.top()+ypad, mainRect.width() - xspace, halfheight);
-        QRect addressRect(mainRect.left() + xspace, mainRect.top()+ypad+halfheight, mainRect.width() - xspace, halfheight);
-        icon = QIcon(icon);
+        int quarterheight = (mainRect.height() - 2*ypad)/4;
+        QRect amountRect(mainRect.left() + xspace, mainRect.top()+ypad, mainRect.width() - xspace, quarterheight);
+        QRect labelRect(mainRect.left() + xspace, mainRect.top()+ypad+quarterheight, mainRect.width() - xspace, quarterheight);
+        QRect addressRect(mainRect.left() + xspace, mainRect.top()+ypad+2*quarterheight, mainRect.width() - xspace, quarterheight);
+        QRect hashRect(mainRect.left() + xspace, mainRect.top()+ypad+3*quarterheight, mainRect.width() - xspace, quarterheight);
         icon.paint(painter, decorationRect);
 
         QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
-        QString address = index.data(Qt::DisplayRole).toString();
+        QString label = index.data(TransactionTableModel::LabelRole).toString();
+        QString address = index.data(TransactionTableModel::AddressRole).toString();
+        if (address.length() > 17) {
+            address = address.left(11) + "..." + address.right(6);
+        }
+        QString txhash = index.data(TransactionTableModel::TxHashRole).toString();
+        if (txhash.length() > 12) {
+            txhash = txhash.left(6) + "..." + txhash.right(6);
+        }
         qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
         bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
-        QVariant value = index.data(Qt::ForegroundRole);
         QColor foreground = QColor(0x4b, 0x4b, 0x4b);
-        QFont font = QFont();
-        font.setPixelSize(20);
+        QFont font;
+        font.setPixelSize(14);
 
         painter->setPen(foreground);
+        painter->setFont(font);
         QRect boundingRect;
-        painter->drawText(addressRect, Qt::AlignLeft | Qt::AlignVCenter, address, &boundingRect);
+        painter->drawText(labelRect, Qt::AlignLeft | Qt::AlignVCenter, label.isEmpty() ? tr("(no label)") : label, &boundingRect);
+
+        QRect address_bounding_rect;
+        QFont mono_font = GUIUtil::fixedPitchFont();
+        mono_font.setPixelSize(14);
+        painter->setFont(mono_font);
+        painter->drawText(addressRect, Qt::AlignLeft | Qt::AlignVCenter, address, &address_bounding_rect);
+
+        QRect hash_bounding_rect;
+        painter->drawText(hashRect, Qt::AlignLeft | Qt::AlignVCenter, txhash, &hash_bounding_rect);
 
         if(amount < 0)
         {
@@ -81,8 +99,6 @@ public:
             foreground = COLOR_POSITIVE;
         }
         painter->setPen(foreground);
-        font.setPixelSize(14);
-        painter->setFont(font);
         QString amountText = BitcoinUnits::formatWithUnit(unit, amount, true, BitcoinUnits::SeparatorStyle::ALWAYS);
         if(!confirmed)
         {
@@ -104,6 +120,10 @@ public:
             Q_EMIT width_changed(index);
         }
 
+        // Draw horizontal rule at the bottom of the entry
+        painter->setPen(QColor(200, 200, 200));
+        painter->drawLine(mainRect.bottomLeft(), mainRect.bottomRight());
+
         painter->restore();
     }
 
@@ -111,7 +131,7 @@ public:
     {
         const auto search = m_minimum_width.find(index.row());
         const int minimum_text_width = search == m_minimum_width.end() ? 0 : search->second;
-        return {DECORATION_SIZE + 8 + minimum_text_width, DECORATION_SIZE};
+        return {DECORATION_SIZE + 8 + minimum_text_width, DECORATION_SIZE + 20};
     }
 
     BitcoinUnit unit{BitcoinUnit::BTC};
@@ -174,7 +194,7 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
     ui->labelTotal->setText(BitcoinUnits::formatWithUnit(unit, balances.balance + balances.unconfirmed_balance + balances.immature_balance, false, BitcoinUnits::SeparatorStyle::ALWAYS, true));
     // only show immature (newly mined) balance if it's non-zero, so as not to complicate things
     // for the non-mining users
-    bool showImmature = balances.immature_balance != 0;// || balances.stake != 0;
+    const bool showImmature = balances.immature_balance != 0;
     ui->labelImmature->setVisible(showImmature);
     ui->labelImmatureText->setVisible(showImmature);
 }
@@ -202,7 +222,7 @@ void OverviewPage::setWalletModel(WalletModel *model)
         filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
         ui->listTransactions->setModel(filter.get());
-        ui->listTransactions->setModelColumn(TransactionTableModel::ToAddress);
+        ui->listTransactions->setModelColumn(TransactionTableModel::Type);
 
         connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
         connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
