@@ -79,17 +79,6 @@ void OptionsDialog::setModel(OptionsModel *_model)
     connect(ui->splitCoins, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->combineCoins, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->maxMintingUtxos, &QLineEdit::textChanged, [this]{ showRestartWarning(); });
-    /* Network */
-    connect(ui->allowIncoming, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
-}
-
-void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
-{
-    QWidget *tab_widget = nullptr;
-    if (tab == OptionsDialog::Tab::TAB_NETWORK) tab_widget = ui->tabNetwork;
-    if (tab_widget && ui->tabWidget->currentWidget() != tab_widget) {
-        ui->tabWidget->setCurrentWidget(tab_widget);
-    }
 }
 
 void OptionsDialog::setMapper()
@@ -102,9 +91,6 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->maxMintingUtxos, OptionsModel::MaxMintingUtxos);
     mapper->addMapping(ui->coinControlFeatures, OptionsModel::CoinControlFeatures);
     mapper->addMapping(ui->subFeeFromAmount, OptionsModel::SubFeeFromAmount);
-
-    /* Network */
-    mapper->addMapping(ui->allowIncoming, OptionsModel::Listen);
 
 }
 

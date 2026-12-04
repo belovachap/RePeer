@@ -5,7 +5,6 @@
 #include <qt/guiutil.h>
 
 #include <interfaces/node.h>
-#include <net.h>
 #include <txdb.h>       // for -dbcache defaults
 #include <util/string.h>
 #include <util/system.h>
@@ -25,7 +24,6 @@ static const char* SettingName(OptionsModel::OptionID option)
 {
     switch (option) {
     case OptionsModel::SpendZeroConfChange: return "spendzeroconfchange";
-    case OptionsModel::Listen: return "listen";
     case OptionsModel::SplitCoins: return "splitcoins";
     case OptionsModel::CombineCoins: return "combinecoins";
     case OptionsModel::MaxMintingUtxos: return "maxmintingutxos";
@@ -94,7 +92,7 @@ bool OptionsModel::Init(bilingual_str& error)
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
     for (OptionID option : {SpendZeroConfChange,
-                            SplitCoins, CombineCoins, MaxMintingUtxos, Listen}) {
+                            SplitCoins, CombineCoins, MaxMintingUtxos}) {
         std::string setting = SettingName(option);
         try {
             getOption(option);
@@ -225,8 +223,6 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
         return m_use_embedded_monospaced_font;
     case CoinControlFeatures:
         return fCoinControlFeatures;
-    case Listen:
-        return SettingToBool(setting(), DEFAULT_LISTEN);
     default:
         return QVariant();
     }
@@ -278,12 +274,6 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
         fCoinControlFeatures = value.toBool();
         settings.setValue("fCoinControlFeatures", fCoinControlFeatures);
         Q_EMIT coinControlFeaturesChanged(fCoinControlFeatures);
-        break;
-    case Listen:
-        if (changed()) {
-            update(value.toBool());
-            setRestartRequired(true);
-        }
         break;
     default:
         break;
@@ -340,7 +330,9 @@ void OptionsModel::checkAndMigrate()
     migrate_setting(SpendZeroConfChange, "bSpendZeroConfChange");
     migrate_setting(SplitCoins, "bSplitCoins");
     migrate_setting(CombineCoins, "bCombineCoins");
-    migrate_setting(Listen, "fListen");
+    // The "Allow incoming connections" GUI setting was removed, as the client
+    // always accepts incoming connections. Drop the legacy key.
+    settings.remove("fListen");
 
     // In case migrating QSettings caused any settings value to change, rerun
     // parameter interaction code to update other settings. This is particularly

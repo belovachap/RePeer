@@ -40,7 +40,6 @@ public:
         SplitCoins,             // bool
         CombineCoins,           // bool
         MaxMintingUtxos,        // int
-        Listen,                 // bool
         OptionIDRowCount,
     };
 

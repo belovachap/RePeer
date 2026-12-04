@@ -28,14 +28,9 @@ public:
     explicit OptionsDialog(QWidget *parent, bool enableWallet);
     ~OptionsDialog();
 
-    enum Tab {
-        TAB_NETWORK,
-    };
-
     void setClientModel(ClientModel* client_model);
     void setModel(OptionsModel *model);
     void setMapper();
-    void setCurrentTab(OptionsDialog::Tab tab);
 
 private Q_SLOTS:
     void on_okButton_clicked();
