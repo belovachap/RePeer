@@ -109,15 +109,16 @@ void ProtectEvictionCandidatesByRatio(std::vector<NodeEvictionCandidate>& evicti
 
     // Protect up to 25% of the eviction candidates by being localhost peers.
     const size_t max_protect_localhost{total_protect_size / 2};
-    const size_t num_localhost{std::count_if(eviction_candidates.cbegin(), eviction_candidates.cend(),
-                                             [](const NodeEvictionCandidate& c) { return c.m_is_local; })};
-    EraseLastKElements(eviction_candidates, CompareNodeLocalTime{},
-                       std::min(max_protect_localhost, num_localhost),
+    const size_t num_localhost{static_cast<size_t>(std::count_if(
+        eviction_candidates.cbegin(), eviction_candidates.cend(),
+        [](const NodeEvictionCandidate& c) { return c.m_is_local; }))};
+    const size_t localhost_to_protect{std::min(max_protect_localhost, num_localhost)};
+    EraseLastKElements(eviction_candidates, CompareNodeLocalTime{}, localhost_to_protect,
                        [](const NodeEvictionCandidate& c) { return c.m_is_local; });
 
     // Protect the remainder of the peers by uptime.
     EraseLastKElements(eviction_candidates, ReverseCompareNodeTimeConnected,
-                       total_protect_size - std::min(max_protect_localhost, num_localhost));
+                       total_protect_size - localhost_to_protect);
 }
 
 [[nodiscard]] std::optional<NodeId> SelectNodeToEvict(std::vector<NodeEvictionCandidate>&& vEvictionCandidates)
