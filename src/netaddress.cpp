@@ -545,7 +545,6 @@ int CNetAddr::GetReachabilityFrom(const CNetAddr *paddrPartner) const
         REACH_IPV6_WEAK,
         REACH_IPV4,
         REACH_IPV6_STRONG,
-        REACH_PRIVATE
     };
 
     if (!IsRoutable() || IsInternal())

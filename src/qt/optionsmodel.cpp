@@ -6,7 +6,6 @@
 
 #include <interfaces/node.h>
 #include <net.h>
-
 #include <txdb.h>       // for -dbcache defaults
 #include <util/string.h>
 #include <util/system.h>

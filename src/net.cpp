@@ -259,10 +259,8 @@ std::optional<CService> GetLocalAddrForPeer(CNode& node)
 }
 
 // learn a new local address
-bool AddLocal(const CService& addr_, int nScore)
+bool AddLocal(const CService& addr, int nScore)
 {
-    CService addr{addr_};
-
     if (!addr.IsRoutable())
         return false;
 
@@ -455,30 +453,24 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
     }
 
     // Connect
-    bool connected = false;
-    std::unique_ptr<Sock> sock;
-    CAddress addr_bind;
-    assert(!addr_bind.IsValid());
-
-    if (addrConnect.IsValid()) {
-        sock = CreateSock(addrConnect);
-        if (!sock) {
-            return nullptr;
-        }
-        connected = ConnectSocketDirectly(addrConnect, *sock, nConnectTimeout,
-                                          conn_type == ConnectionType::MANUAL);
-        addrman.Attempt(addrConnect, fCountFailure);
-    }
-    if (!connected) {
+    if (!addrConnect.IsValid()) {
         return nullptr;
     }
+
+    std::unique_ptr<Sock> sock = CreateSock(addrConnect);
+    if (!sock) {
+        return nullptr;
+    }
+    if (!ConnectSocketDirectly(addrConnect, *sock, nConnectTimeout,
+                               conn_type == ConnectionType::MANUAL)) {
+        return nullptr;
+    }
+    addrman.Attempt(addrConnect, fCountFailure);
 
     // Add node
     NodeId id = GetNewNodeId();
     uint64_t nonce = GetDeterministicRandomizer(RANDOMIZER_ID_LOCALHOSTNONCE).Write(id).Finalize();
-    if (!addr_bind.IsValid()) {
-        addr_bind = GetBindAddress(*sock);
-    }
+    const CAddress addr_bind = GetBindAddress(*sock);
     CNode* pnode = new CNode(id,
                              std::move(sock),
                              addrConnect,
@@ -872,8 +864,6 @@ void CConnman::AcceptConnection(const ListenSocket& hListenSocket) {
 
     if (!addr.SetSockAddr((const struct sockaddr*)&sockaddr)) {
         LogPrintLevel(BCLog::NET, BCLog::Level::Warning, "Unknown socket family\n");
-    } else {
-        addr = CAddress{addr, NODE_NONE};
     }
 
     const CAddress addr_bind{GetBindAddress(*sock), NODE_NONE};
@@ -2110,10 +2100,8 @@ NodeId CConnman::GetNewNodeId()
 }
 
 
-bool CConnman::Bind(const CService& addr_, unsigned int flags, NetPermissionFlags permissions)
+bool CConnman::Bind(const CService& addr, unsigned int flags, NetPermissionFlags permissions)
 {
-    const CService addr{addr_};
-
     bilingual_str strError;
     if (!BindListenPort(addr, strError, permissions)) {
         if ((flags & BF_REPORT_ERROR) && m_client_interface) {

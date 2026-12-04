@@ -9,7 +9,6 @@
 
 #include <interfaces/node.h>
 #include <validation.h> // for DEFAULT_SCRIPTCHECK_THREADS and MAX_SCRIPTCHECK_THREADS
-#include <netbase.h>
 #include <txdb.h> // for -dbcache defaults
 #include <util/system.h>
 
@@ -17,7 +16,6 @@
 
 #include <QDataWidgetMapper>
 #include <QDir>
-#include <QIntValidator>
 #include <QLocale>
 #include <QMessageBox>
 #include <QTimer>
@@ -108,11 +106,6 @@ void OptionsDialog::setMapper()
     /* Network */
     mapper->addMapping(ui->allowIncoming, OptionsModel::Listen);
 
-}
-
-void OptionsDialog::setOkButtonState(bool fState)
-{
-    ui->okButton->setEnabled(fState);
 }
 
 void OptionsDialog::on_okButton_clicked()

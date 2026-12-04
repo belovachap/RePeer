@@ -6,7 +6,6 @@
 #define BITCOIN_QT_OPTIONSDIALOG_H
 
 #include <QDialog>
-#include <QValidator>
 
 class ClientModel;
 class OptionsModel;
@@ -39,8 +38,6 @@ public:
     void setCurrentTab(OptionsDialog::Tab tab);
 
 private Q_SLOTS:
-    /* set OK button state (enabled / disabled) */
-    void setOkButtonState(bool fState);
     void on_okButton_clicked();
     void on_cancelButton_clicked();
 

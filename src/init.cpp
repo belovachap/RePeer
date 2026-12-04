@@ -10,7 +10,6 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
-#include <util/fs.h>
 #include <hash.h>
 #include <index/blockfilterindex.h>
 #include <index/coinstatsindex.h>
@@ -694,11 +693,6 @@ bool AppInitParameterInteraction(const ArgsManager& args, interfaces::Init* init
         return InitError(_("Cannot set -forcednsseed to true when setting -dnsseed to false."));
     }
 
-    // If -forcednsseed is set to true, ensure -dnsseed has not been set to false
-    if (args.GetBoolArg("-forcednsseed", DEFAULT_FORCEDNSSEED) && !args.GetBoolArg("-dnsseed", DEFAULT_DNSSEED)){
-        return InitError(_("Cannot set -forcednsseed to true when setting -dnsseed to false."));
-    }
-
     // -bind and -whitebind can't be set when not listening
     size_t nUserBind = args.GetArgs("-bind").size() + args.GetArgs("-whitebind").size();
     if (nUserBind != 0 && !args.GetBoolArg("-listen", DEFAULT_LISTEN)) {
@@ -1003,11 +997,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     for (const std::string port_option : {
         "-whitebind",
     }) {
-        for (const std::string& socket_addr : args.GetArgs(port_option)) {
+        for (const std::string& socket_addr : args.GetArgs("-whitebind")) {
             std::string host_out;
             uint16_t port_out{0};
             if (!SplitHostPort(socket_addr, port_out, host_out)) {
-                return InitError(InvalidPortErrMsg(port_option, socket_addr));
+                return InitError(InvalidPortErrMsg("-whitebind", socket_addr));
             }
         }
     }
