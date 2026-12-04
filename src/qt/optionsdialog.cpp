@@ -90,7 +90,6 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->combineCoins, OptionsModel::CombineCoins);
     mapper->addMapping(ui->maxMintingUtxos, OptionsModel::MaxMintingUtxos);
     mapper->addMapping(ui->coinControlFeatures, OptionsModel::CoinControlFeatures);
-    mapper->addMapping(ui->subFeeFromAmount, OptionsModel::SubFeeFromAmount);
 
 }
 

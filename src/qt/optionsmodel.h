@@ -34,7 +34,6 @@ public:
     enum OptionID {
         UseEmbeddedMonospacedFont, // bool
         CoinControlFeatures,    // bool
-        SubFeeFromAmount,       // bool
         CheckpointEnforce,      // bool
         SpendZeroConfChange,    // bool
         SplitCoins,             // bool
@@ -53,7 +52,6 @@ public:
     bool setOption(OptionID option, const QVariant& value, const std::string& suffix="");
     bool getUseEmbeddedMonospacedFont() const { return m_use_embedded_monospaced_font; }
     bool getCoinControlFeatures() const { return fCoinControlFeatures; }
-    bool getSubFeeFromAmount() const { return m_sub_fee_from_amount; }
 
     /** Whether -signer was set or not */
     bool hasSigner();
@@ -69,7 +67,6 @@ private:
     /* Qt-only settings */
     bool m_use_embedded_monospaced_font;
     bool fCoinControlFeatures;
-    bool m_sub_fee_from_amount;
 
 
     // Check settings version and upgrade default values if required

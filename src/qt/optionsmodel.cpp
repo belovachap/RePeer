@@ -112,10 +112,6 @@ bool OptionsModel::Init(bilingual_str& error)
         settings.setValue("strDataDir", GUIUtil::getDefaultDataDirectory());
 
     // Wallet
-    if (!settings.contains("SubFeeFromAmount")) {
-        settings.setValue("SubFeeFromAmount", false);
-    }
-    m_sub_fee_from_amount = settings.value("SubFeeFromAmount", false).toBool();
     if (!settings.contains("SplitCoins"))
         settings.setValue("SplitCoins", wallet::DEFAULT_SPLIT_COINS);
     if (!settings.contains("nMaxMintingUtxos"))
@@ -211,8 +207,6 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
     switch (option) {
     case SpendZeroConfChange:
         return SettingToBool(setting(), wallet::DEFAULT_SPEND_ZEROCONF_CHANGE);
-    case SubFeeFromAmount:
-        return m_sub_fee_from_amount;
     case SplitCoins:
         return SettingToBool(setting(), wallet::DEFAULT_SPLIT_COINS);
     case CombineCoins:
@@ -242,10 +236,6 @@ bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::
             update(value.toBool());
             setRestartRequired(true);
         }
-        break;
-    case SubFeeFromAmount:
-        m_sub_fee_from_amount = value.toBool();
-        settings.setValue("SubFeeFromAmount", m_sub_fee_from_amount);
         break;
     case SplitCoins:
         if (changed()) {
@@ -330,6 +320,9 @@ void OptionsModel::checkAndMigrate()
     migrate_setting(SpendZeroConfChange, "bSpendZeroConfChange");
     migrate_setting(SplitCoins, "bSplitCoins");
     migrate_setting(CombineCoins, "bCombineCoins");
+    // The "Subtract fee from amount by default" GUI setting was removed, as
+    // subtracting the fee is never the default. Drop the legacy key.
+    settings.remove("SubFeeFromAmount");
     // The "Allow incoming connections" GUI setting was removed, as the client
     // always accepts incoming connections. Drop the legacy key.
     settings.remove("fListen");
