@@ -453,7 +453,7 @@ bool CNetAddr::GetInAddr(struct in_addr* pipv4Addr) const
 }
 
 /**
- * Try to get our IPv6 (or CJDNS) address.
+ * Try to get our IPv6 address.
  *
  * @param[out] pipv6Addr The in6_addr struct to which to copy.
  *

@@ -367,13 +367,12 @@ private:
                 return;
             }
 
-            if (!HasPrefix(m_addr, IPV4_IN_IPV6_PREFIX) &&
-                !HasPrefix(m_addr, TORV2_IN_IPV6_PREFIX)) {
+            if (!HasPrefix(m_addr, IPV4_IN_IPV6_PREFIX)) {
                 return;
             }
 
-            // IPv4 and TORv2 are not supposed to be embedded in IPv6 (like in V1
-            // encoding). Unserialize as !IsValid(), thus ignoring them.
+            // IPv4 is not supposed to be embedded in IPv6 (like in V1
+            // encoding). Unserialize as !IsValid(), thus ignoring it.
         } else {
             // If we receive an unknown BIP155 network id (from the future?) then
             // ignore the address - unserialize as !IsValid().
@@ -467,7 +466,6 @@ public:
     }
 
     friend class CServiceHash;
-    friend CService MaybeFlipIPv6toCJDNS(const CService& service);
 };
 
 class CServiceHash
