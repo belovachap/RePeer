@@ -70,6 +70,33 @@ static int g_status_logger_refs GUARDED_BY(g_status_logger_mutex){0};
 static bool g_status_logger_running GUARDED_BY(g_status_logger_mutex){false};
 static std::thread g_status_logger_thread GUARDED_BY(g_status_logger_mutex);
 
+//! Bounds for the proof-of-stake search timeout.
+//!
+//! The timeout is passed to CreateCoinStake() as nSearchInterval, which is
+//! measured in whole seconds and caps the number of kernel hashes tried per
+//! coin. A timeout below 1s therefore yields nSearchInterval == 0, so the
+//! coin scan (including a block header read per UTXO) is done for nothing.
+//! The upper bound keeps a wallet with many UTXOs from stalling the minter.
+static constexpr unsigned MIN_POS_TIMEOUT_MS{1000};
+static constexpr unsigned MAX_POS_TIMEOUT_MS{2000};
+
+//! Last proof-of-stake search time, per wallet.
+//!
+//! This used to be a single function-local static shared by every minter, so
+//! whichever minter ran first advanced the cursor for all of them and left the
+//! others with permanent gaps in kernel coverage. Keyed by wallet name instead.
+//! Leaf lock: never acquire another lock while holding it.
+static GlobalMutex g_last_coin_stake_search_time_mutex;
+static std::map<std::string, int64_t> g_last_coin_stake_search_time GUARDED_BY(g_last_coin_stake_search_time_mutex);
+
+//! Forget the proof-of-stake search cursor of a wallet that is no longer
+//! minting, so the map does not grow without bound.
+static void EraseCoinStakeSearchTime(const std::string& wallet_name)
+{
+    LOCK(g_last_coin_stake_search_time_mutex);
+    g_last_coin_stake_search_time.erase(wallet_name);
+}
+
 namespace node {
 
 //! Forward declarations of the mining status logger helpers. They are defined
@@ -240,14 +267,23 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     pblocktemplate->vTxSigOpsCost.push_back(-1); // updated at end
 
     // peercoin: if coinstake available add coinstake tx
-    static int64_t nLastCoinStakeSearchTime = pblock->nTime;  // only initialized at startup
-
     if (pwallet)  // attemp to find a coinstake
     {
         *pfPoSCancel = true;
         pblock->nBits = GetNextTargetRequired(pindexPrev, true, chainparams.GetConsensus());
         CMutableTransaction txCoinStake;
         int64_t nSearchTime = txCoinStake.nTime; // search to current time
+
+        // Per-wallet search cursor, initialized to the block time on first use
+        // so that a freshly started minter does not search the whole past.
+        const std::string wallet_name = pwallet->GetName();
+        int64_t nLastCoinStakeSearchTime{pblock->nTime};
+        {
+            LOCK(g_last_coin_stake_search_time_mutex);
+            auto [it, inserted] = g_last_coin_stake_search_time.try_emplace(wallet_name, pblock->nTime);
+            nLastCoinStakeSearchTime = it->second;
+        }
+
         if (nSearchTime > nLastCoinStakeSearchTime)
         {
             if (pwallet->CreateCoinStake(*m_node->chainman, pwallet, pblock->nBits, nSearchTime-nLastCoinStakeSearchTime, txCoinStake, destination))
@@ -262,7 +298,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
                 }
             }
             nLastCoinStakeSearchInterval = nSearchTime - nLastCoinStakeSearchTime;
-            nLastCoinStakeSearchTime = nSearchTime;
+            {
+                LOCK(g_last_coin_stake_search_time_mutex);
+                g_last_coin_stake_search_time[wallet_name] = nSearchTime;
+            }
         }
         if (*pfPoSCancel)
             return nullptr; // peercoin: there is no point to continue if we failed to create coinstake
@@ -636,7 +675,8 @@ void PoSMiner(NodeContext& m_node, CWallet* pwallet)
         wallet::CoinsResult availableCoins;
         CCoinControl coincontrol;
         availableCoins = AvailableCoins(*pwallet, &coincontrol);
-        pos_timio = 500 + 30 * sqrt(availableCoins.Size());
+        pos_timio = std::clamp<unsigned>(500 + 30 * sqrt(availableCoins.Size()),
+                                         MIN_POS_TIMEOUT_MS, MAX_POS_TIMEOUT_MS);
         LogPrintf("Set proof-of-stake timeout: %ums for %u UTXOs (wallet: %s)\n", pos_timio, availableCoins.Size(), pwallet->GetName());
     }
 
@@ -1049,6 +1089,7 @@ void StopMintStake(const std::string& wallet_name)
     if (entry.second.joinable()) {
         entry.second.join();
     }
+    EraseCoinStakeSearchTime(wallet_name);
     StopMiningStatusLogger();
 }
 
@@ -1067,6 +1108,7 @@ void StopAllMintStakes()
         if (entry.second.joinable()) {
             entry.second.join();
         }
+        EraseCoinStakeSearchTime(name);
     }
     StopMiningStatusLogger();
 }
