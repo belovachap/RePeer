@@ -70,9 +70,6 @@ void EditAddressDialog::loadRow(int row)
 
 bool EditAddressDialog::saveCurrentRow()
 {
-    if(!model)
-        return false;
-
     switch(mode)
     {
     case NewSendingAddress:
@@ -95,9 +92,6 @@ bool EditAddressDialog::saveCurrentRow()
 
 void EditAddressDialog::accept()
 {
-    if(!model)
-        return;
-
     if(!saveCurrentRow())
     {
         switch(model->getEditStatus())

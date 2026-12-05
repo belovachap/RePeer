@@ -236,9 +236,6 @@ bool SendCoinsDialog::PrepareSendText(QString& question_string, QString& informa
 
 void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
 {
-    if(!model)
-        return;
-
     QString question_string, informative_text, detailed_text;
     if (!PrepareSendText(question_string, informative_text, detailed_text)) return;
     assert(m_current_transaction);
@@ -368,11 +365,8 @@ void SendCoinsDialog::setAddress(const QString &address)
 
 void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 {
-    if(model)
-    {
-        CAmount balance = balances.balance;
-        ui->labelBalance->setText(BitcoinUnits::formatWithUnit(BitcoinUnit::BTC, balance));
-    }
+    CAmount balance = balances.balance;
+    ui->labelBalance->setText(BitcoinUnits::formatWithUnit(BitcoinUnit::BTC, balance));
 }
 
 void SendCoinsDialog::refreshBalance()

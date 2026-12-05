@@ -207,27 +207,25 @@ void OverviewPage::setClientModel(ClientModel *model)
 void OverviewPage::setWalletModel(WalletModel *model)
 {
     this->walletModel = model;
-    if(model)
-    {
-        // Set up transaction list
-        filter.reset(new TransactionFilterProxy());
-        filter->setSourceModel(model->getTransactionTableModel());
-        filter->setDynamicSortFilter(true);
-        filter->setSortRole(Qt::EditRole);
-        filter->setShowInactive(false);
-        filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
-        ui->listTransactions->setModel(filter.get());
-        ui->listTransactions->setModelColumn(TransactionTableModel::Type);
+    // Set up transaction list
+    filter.reset(new TransactionFilterProxy());
+    filter->setSourceModel(model->getTransactionTableModel());
+    filter->setDynamicSortFilter(true);
+    filter->setSortRole(Qt::EditRole);
+    filter->setShowInactive(false);
+    filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
-        connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsMoved, this, &OverviewPage::LimitTransactionRows);
-        LimitTransactionRows();
-        // Keep up to date with wallet
-        setBalance(model->getCachedBalance());
-        connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
-    }
+    ui->listTransactions->setModel(filter.get());
+    ui->listTransactions->setModelColumn(TransactionTableModel::Type);
+
+    connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
+    connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
+    connect(filter.get(), &TransactionFilterProxy::rowsMoved, this, &OverviewPage::LimitTransactionRows);
+    LimitTransactionRows();
+    // Keep up to date with wallet
+    setBalance(model->getCachedBalance());
+    connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
 
     // update the display unit, to not use the default ("BTC")
     updateDisplayUnit();
@@ -256,17 +254,15 @@ void OverviewPage::LimitTransactionRows()
 
 void OverviewPage::updateDisplayUnit()
 {
-    if (walletModel) {
-        const auto& balances = walletModel->getCachedBalance();
-        if (balances.balance != -1) {
-            setBalance(balances);
-        }
-
-        // Update txdelegate->unit with the current unit
-        txdelegate->unit = BitcoinUnit::BTC;
-
-        ui->listTransactions->update();
+    const auto& balances = walletModel->getCachedBalance();
+    if (balances.balance != -1) {
+        setBalance(balances);
     }
+
+    // Update txdelegate->unit with the current unit
+    txdelegate->unit = BitcoinUnit::BTC;
+
+    ui->listTransactions->update();
 }
 
 void OverviewPage::showOutOfSyncWarning(bool fShow)

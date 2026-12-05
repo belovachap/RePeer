@@ -32,7 +32,7 @@ public:
     };
 
 private:
-    WalletModel *model;
+    WalletModel *model{nullptr};
     QTableView *mintingView;
     QComboBox *mintingCombo;
     MintingFilterProxy *mintingProxyModel;

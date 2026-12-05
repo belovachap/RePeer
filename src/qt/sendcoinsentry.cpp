@@ -46,8 +46,6 @@ void SendCoinsEntry::on_pasteButton_clicked()
 
 void SendCoinsEntry::on_addressBookButton_clicked()
 {
-    if(!model)
-        return;
     AddressBookPage dlg(platformStyle, AddressBookPage::ForSelection, AddressBookPage::SendingTab, this);
     dlg.setModel(model->getAddressTableModel());
     if(dlg.exec())
@@ -107,9 +105,6 @@ void SendCoinsEntry::useAvailableBalanceClicked()
 
 bool SendCoinsEntry::validate(interfaces::Node& node)
 {
-    if (!model)
-        return false;
-
     // Check input validity
     bool retval = true;
 
@@ -213,9 +208,6 @@ void SendCoinsEntry::changeEvent(QEvent* e)
 
 bool SendCoinsEntry::updateLabel(const QString &address)
 {
-    if(!model)
-        return false;
-
     // Fill in label from address book, if address has an associated label
     QString associatedLabel = model->getAddressTableModel()->labelForAddress(address);
     if(!associatedLabel.isEmpty())
