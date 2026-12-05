@@ -559,8 +559,6 @@ set(REPEER-QT_SOURCE_FILES
   src/qt/networkstyle.h
   src/qt/notificator.cpp
   src/qt/notificator.h
-  src/qt/optionsdialog.cpp
-  src/qt/optionsdialog.h
   src/qt/optionsmodel.cpp
   src/qt/optionsmodel.h
   src/qt/overviewpage.cpp

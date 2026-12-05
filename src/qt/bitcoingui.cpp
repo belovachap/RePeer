@@ -13,7 +13,6 @@
 #include <qt/modaloverlay.h>
 #include <qt/networkstyle.h>
 #include <qt/notificator.h>
-#include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/utilitydialog.h>
@@ -241,10 +240,6 @@ void BitcoinGUI::createActions()
     quitAction->setStatusTip(tr("Quit application"));
     quitAction->setShortcut(QKeySequence(tr("Ctrl+Q")));
     quitAction->setMenuRole(QAction::QuitRole);
-    optionsAction = new QAction(tr("&Options…"), this);
-    optionsAction->setStatusTip(tr("Modify configuration options for %1").arg(PACKAGE_NAME));
-    optionsAction->setMenuRole(QAction::PreferencesRole);
-    optionsAction->setEnabled(false);
 
     encryptWalletAction = new QAction(tr("&Encrypt Wallet…"), this);
     encryptWalletAction->setStatusTip(tr("Encrypt the private keys that belong to your wallet"));
@@ -286,7 +281,6 @@ void BitcoinGUI::createActions()
     m_close_all_wallets_action = new QAction(tr("Close All Wallets…"), this);
 
     connect(quitAction, &QAction::triggered, this, &BitcoinGUI::quitRequested);
-    connect(optionsAction, &QAction::triggered, this, &BitcoinGUI::optionsClicked);
 
     if(walletFrame)
     {
@@ -383,16 +377,14 @@ void BitcoinGUI::createMenuBar()
     }
     file->addAction(quitAction);
 
-    QMenu *settings = appMenuBar->addMenu(tr("&Settings"));
     if(walletFrame)
     {
+        QMenu *settings = appMenuBar->addMenu(tr("&Settings"));
         settings->addAction(encryptWalletAction);
         settings->addAction(decryptForMintingAction);
         settings->addAction(decryptCompletelyAction);
         settings->addAction(changePassphraseAction);
-        settings->addSeparator();
     }
-    settings->addAction(optionsAction);
 
     QMenu* window_menu = appMenuBar->addMenu(tr("&Window"));
     window_menu->addAction(usedSendingAddressesAction);
@@ -597,17 +589,6 @@ void BitcoinGUI::setWalletActionsEnabled(bool enabled)
     usedReceivingAddressesAction->setEnabled(enabled);
     m_close_wallet_action->setEnabled(enabled);
     m_close_all_wallets_action->setEnabled(enabled);
-}
-
-void BitcoinGUI::optionsClicked()
-{
-    if (!clientModel || !clientModel->getOptionsModel())
-        return;
-
-    auto dlg = new OptionsDialog(this, enableWallet);
-    dlg->setClientModel(clientModel);
-    dlg->setModel(clientModel->getOptionsModel());
-    GUIUtil::ShowModalDialogAsynchronously(dlg);
 }
 
 void BitcoinGUI::gotoOverviewPage()
@@ -886,11 +867,6 @@ void BitcoinGUI::changeEvent(QEvent *e)
 void BitcoinGUI::closeEvent(QCloseEvent *event)
 {
     Q_EMIT quitRequested();
-}
-
-void BitcoinGUI::showEvent(QShowEvent *event)
-{
-    optionsAction->setEnabled(true);
 }
 
 void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName)

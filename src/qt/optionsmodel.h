@@ -34,10 +34,6 @@ public:
     enum OptionID {
         UseEmbeddedMonospacedFont, // bool
         CheckpointEnforce,      // bool
-        SpendZeroConfChange,    // bool
-        SplitCoins,             // bool
-        CombineCoins,           // bool
-        MaxMintingUtxos,        // int
         OptionIDRowCount,
     };
 

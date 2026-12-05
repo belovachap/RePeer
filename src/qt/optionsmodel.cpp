@@ -17,23 +17,6 @@
 
 #include <univalue.h>
 
-/** Map GUI option ID to node setting name. */
-static const char* SettingName(OptionsModel::OptionID option)
-{
-    switch (option) {
-    case OptionsModel::SpendZeroConfChange: return "spendzeroconfchange";
-    case OptionsModel::SplitCoins: return "splitcoins";
-    case OptionsModel::CombineCoins: return "combinecoins";
-    case OptionsModel::MaxMintingUtxos: return "maxmintingutxos";
-    default: throw std::logic_error(strprintf("GUI option %i has no corresponding node setting.", option));
-    }
-}
-
-/** Call node.updateRwSetting(). */
-static void UpdateRwSetting(interfaces::Node& node, OptionsModel::OptionID option, const std::string& suffix, const util::SettingsValue& value)
-{
-    node.updateRwSetting(SettingName(option) + suffix, value);
-}
 /*
 //! Convert enabled/size values to bitcoin -prune setting.
 static util::SettingsValue PruneSetting(bool prune_enabled, int prune_size_gb)
@@ -71,7 +54,7 @@ OptionsModel::OptionsModel(interfaces::Node& node, QObject *parent) :
 }
 
 // Writes all missing QSettings with their default values
-bool OptionsModel::Init(bilingual_str& error)
+bool OptionsModel::Init(bilingual_str& [[maybe_unused]] error)
 {
     // Initialize display settings from stored settings.
     checkAndMigrate();
@@ -81,33 +64,11 @@ bool OptionsModel::Init(bilingual_str& error)
     // Ensure restart flag is unset on client startup
     setRestartRequired(false);
 
-    // These are shared with the core or have a command-line parameter
-    // and we want command-line parameters to overwrite the GUI settings.
-    for (OptionID option : {SpendZeroConfChange,
-                            SplitCoins, CombineCoins, MaxMintingUtxos}) {
-        std::string setting = SettingName(option);
-        try {
-            getOption(option);
-        } catch (const std::exception& e) {
-            // This handles exceptions thrown by univalue that can happen if
-            // settings in settings.json don't have the expected types.
-            error.original = strprintf("Could not read setting \"%s\", %s.", setting, e.what());
-            error.translated = tr("Could not read setting \"%1\", %2.").arg(QString::fromStdString(setting), e.what()).toStdString();
-            return false;
-        }
-    }
-
     // If setting doesn't exist create it with defaults.
 
     // Main
     if (!settings.contains("strDataDir"))
         settings.setValue("strDataDir", GUIUtil::getDefaultDataDirectory());
-
-    // Wallet
-    if (!settings.contains("SplitCoins"))
-        settings.setValue("SplitCoins", wallet::DEFAULT_SPLIT_COINS);
-    if (!settings.contains("nMaxMintingUtxos"))
-        settings.setValue("nMaxMintingUtxos", wallet::MAX_MINTING_UTXOS);
 
     // Display
     if (!settings.contains("UseEmbeddedMonospacedFont")) {
@@ -193,18 +154,8 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
 
 QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) const
 {
-    auto setting = [&]{ return node().getPersistentSetting(SettingName(option) + suffix); };
-
     QSettings settings;
     switch (option) {
-    case SpendZeroConfChange:
-        return SettingToBool(setting(), wallet::DEFAULT_SPEND_ZEROCONF_CHANGE);
-    case SplitCoins:
-        return SettingToBool(setting(), wallet::DEFAULT_SPLIT_COINS);
-    case CombineCoins:
-        return SettingToBool(setting(), wallet::DEFAULT_COMBINE_COINS);
-    case MaxMintingUtxos:
-        return qlonglong(SettingToInt(setting(), wallet::MAX_MINTING_UTXOS));
     case UseEmbeddedMonospacedFont:
         return m_use_embedded_monospaced_font;
     default:
@@ -214,37 +165,10 @@ QVariant OptionsModel::getOption(OptionID option, const std::string& suffix) con
 
 bool OptionsModel::setOption(OptionID option, const QVariant& value, const std::string& suffix)
 {
-    auto changed = [&] { return value.isValid() && value != getOption(option, suffix); };
-    auto update = [&](const util::SettingsValue& value) { return UpdateRwSetting(node(), option, suffix, value); };
-
     bool successful = true; /* set to false on parse error */
     QSettings settings;
 
     switch (option) {
-    case SpendZeroConfChange:
-        if (changed()) {
-            update(value.toBool());
-            setRestartRequired(true);
-        }
-        break;
-    case SplitCoins:
-        if (changed()) {
-            update(value.toBool());
-            setRestartRequired(true);
-        }
-        break;
-    case CombineCoins:
-        if (changed()) {
-            update(value.toBool());
-            setRestartRequired(true);
-        }
-        break;
-    case MaxMintingUtxos:
-        if (changed()) {
-            update(static_cast<int64_t>(value.toLongLong()));
-            setRestartRequired(true);
-        }
-        break;
     case UseEmbeddedMonospacedFont:
         m_use_embedded_monospaced_font = value.toBool();
         settings.setValue("UseEmbeddedMonospacedFont", m_use_embedded_monospaced_font);
@@ -292,19 +216,11 @@ void OptionsModel::checkAndMigrate()
         settings.setValue(strSettingsVersionKey, CLIENT_VERSION);
     }
 
-    // Migrate and delete legacy GUI settings that have now moved to <datadir>/settings.json.
-    auto migrate_setting = [&](OptionID option, const QString& qt_name) {
-        if (!settings.contains(qt_name)) return;
-        QVariant value = settings.value(qt_name);
-        if (node().getPersistentSetting(SettingName(option)).isNull()) {
-            setOption(option, value);
-        }
-        settings.remove(qt_name);
-    };
-
-    migrate_setting(SpendZeroConfChange, "bSpendZeroConfChange");
-    migrate_setting(SplitCoins, "bSplitCoins");
-    migrate_setting(CombineCoins, "bCombineCoins");
+    // The wallet expert settings were removed from the GUI along with the
+    // options dialog. Drop the legacy keys.
+    settings.remove("bSpendZeroConfChange");
+    settings.remove("bSplitCoins");
+    settings.remove("bCombineCoins");
     // The "Enable coin control features" GUI setting was removed, as coin
     // control is no longer a feature of this client. Drop the legacy key.
     settings.remove("fCoinControlFeatures");
