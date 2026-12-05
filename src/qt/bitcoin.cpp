@@ -366,8 +366,7 @@ int GuiMain(int argc, char* argv[])
     app.setupPlatformStyle();
 
     /// 3. Application identification
-    // must be set before OptionsModel is initialized or translations are loaded,
-    // as it is used to locate QSettings
+    // must be set before translations are loaded, as it is used to locate QSettings
     QApplication::setOrganizationName(QAPP_ORG_NAME);
     QApplication::setOrganizationDomain(QAPP_ORG_DOMAIN);
     QApplication::setApplicationName(QAPP_APP_NAME_DEFAULT);
@@ -383,7 +382,6 @@ int GuiMain(int argc, char* argv[])
     // - Do not call gArgs.GetDataDirNet() before this step finishes
     // - Do not call Params() before this step
     // - QSettings() will use the new application name after this, resulting in network-specific settings
-    // - Needs to be done before createOptionsModel
     SetupServerArgs(gArgs, init.get());
     // Qt-only: register -generate so only the GUI can enable CPU mining
     gArgs.AddArg("-generate", strprintf("Generate blocks (default: %d)", false), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);

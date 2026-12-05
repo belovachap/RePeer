@@ -378,8 +378,6 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 void SendCoinsDialog::refreshBalance()
 {
     setBalance(model->wallet().getBalances());
-    //ui->customFee->setDisplayUnit(model->getOptionsModel()->getDisplayUnit());
-    //updateSmartFeeLabel();
 }
 
 void SendCoinsDialog::processSendCoinsReturn(const WalletModel::SendCoinsReturn &sendCoinsReturn, const QString &msgArg)
