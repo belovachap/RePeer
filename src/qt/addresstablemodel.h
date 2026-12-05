@@ -72,9 +72,6 @@ public:
      */
     QString addRow(const QString &type, const QString &label, const QString &address, const OutputType address_type);
 
-    //! Re-read the address book from the wallet, replacing the cached rows.
-    void refresh(bool pk_hash_only = false);
-
     /** Look up label for address in address book, if not found return empty string. */
     QString labelForAddress(const QString &address) const;
 

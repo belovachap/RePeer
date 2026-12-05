@@ -494,14 +494,6 @@ bool WalletModel::isMultiwallet() const
     return m_node.walletLoader().getWallets().size() > 1;
 }
 
-void WalletModel::refresh(bool pk_hash_only)
-{
-    // AddressBookPage and EditAddressDialog hold raw pointers to the
-    // AddressTableModel, so the object must stay stable. Re-initialise it in
-    // place rather than replacing it.
-    addressTableModel->refresh(pk_hash_only);
-}
-
 uint256 WalletModel::getLastBlockProcessed() const
 {
     return m_client_model ? m_client_model->getBestBlockHash() : uint256{};
