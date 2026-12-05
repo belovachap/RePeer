@@ -72,6 +72,11 @@ static std::thread g_status_logger_thread GUARDED_BY(g_status_logger_mutex);
 
 namespace node {
 
+//! Forward declarations of the mining status logger helpers. They are defined
+//! further down in this file, but are needed by StartMintStake() above them.
+static void StartMiningStatusLogger();
+static void StopMiningStatusLogger();
+
 // peercoin: sign block
 bool SignBlock(CBlock& block, const CWallet& keystore)
 {
