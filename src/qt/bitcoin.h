@@ -13,7 +13,6 @@
 class BitcoinGUI;
 class ClientModel;
 class NetworkStyle;
-class OptionsModel;
 class PlatformStyle;
 class SplashScreen;
 class WalletController;
@@ -33,8 +32,6 @@ public:
 
     /// parameter interaction/setup based on rules
     void parameterSetup();
-    /// Create options model
-	[[nodiscard]] bool createOptionsModel(bool resetSettings);
     /// Create main window
     void createWindow(const NetworkStyle *networkStyle);
     /// Create splash screen
@@ -81,7 +78,6 @@ protected:
 
 private:
     std::optional<InitExecutor> m_executor;
-    OptionsModel* optionsModel{nullptr};
     ClientModel* clientModel{nullptr};
     BitcoinGUI* window{nullptr};
     QTimer* pollShutdownTimer{nullptr};
