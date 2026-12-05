@@ -9,7 +9,6 @@
 #include <qt/clientmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/transactionfilterproxy.h>
 #include <qt/transactionoverviewwidget.h>
@@ -202,16 +201,13 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
 void OverviewPage::setClientModel(ClientModel *model)
 {
     this->clientModel = model;
-    if (model) {
-        connect(model->getOptionsModel(), &OptionsModel::useEmbeddedMonospacedFontChanged, this, &OverviewPage::setMonospacedFont);
-        setMonospacedFont(model->getOptionsModel()->getUseEmbeddedMonospacedFont());
-    }
+    setMonospacedFont(true);
 }
 
 void OverviewPage::setWalletModel(WalletModel *model)
 {
     this->walletModel = model;
-    if(model && model->getOptionsModel())
+    if(model)
     {
         // Set up transaction list
         filter.reset(new TransactionFilterProxy());
@@ -260,7 +256,7 @@ void OverviewPage::LimitTransactionRows()
 
 void OverviewPage::updateDisplayUnit()
 {
-    if (walletModel && walletModel->getOptionsModel()) {
+    if (walletModel) {
         const auto& balances = walletModel->getCachedBalance();
         if (balances.balance != -1) {
             setBalance(balances);

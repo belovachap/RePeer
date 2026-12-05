@@ -5,7 +5,6 @@
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/sendcoinsentry.h>
 
@@ -89,7 +88,7 @@ void SendCoinsDialog::setModel(WalletModel *_model)
 {
     this->model = _model;
 
-    if(_model && _model->getOptionsModel())
+    if(_model)
     {
         for(int i = 0; i < ui->entries->count(); ++i)
         {
@@ -237,7 +236,7 @@ bool SendCoinsDialog::PrepareSendText(QString& question_string, QString& informa
 
 void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
 {
-    if(!model || !model->getOptionsModel())
+    if(!model)
         return;
 
     QString question_string, informative_text, detailed_text;
@@ -369,7 +368,7 @@ void SendCoinsDialog::setAddress(const QString &address)
 
 void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 {
-    if(model && model->getOptionsModel())
+    if(model)
     {
         CAmount balance = balances.balance;
         ui->labelBalance->setText(BitcoinUnits::formatWithUnit(BitcoinUnit::BTC, balance));

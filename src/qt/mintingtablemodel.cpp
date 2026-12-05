@@ -8,7 +8,6 @@
 #include <qt/walletmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/bitcoinunits.h>
-#include <qt/optionsmodel.h>
 #include <qt/addresstablemodel.h>
 
 #include <wallet/wallet.h>

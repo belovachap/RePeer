@@ -9,7 +9,6 @@
 #include <qt/csvmodelwriter.h>
 #include <qt/editaddressdialog.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/transactiondescdialog.h>
 #include <qt/transactionfilterproxy.h>
@@ -295,7 +294,7 @@ void TransactionView::changedAmount()
 
 void TransactionView::exportClicked()
 {
-    if (!model || !model->getOptionsModel()) {
+    if (!model) {
         return;
     }
 

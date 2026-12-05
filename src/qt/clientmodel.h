@@ -16,7 +16,6 @@
 #include <uint256.h>
 
 class CBlockIndex;
-class OptionsModel;
 enum class SynchronizationState;
 
 namespace interfaces {
@@ -54,11 +53,10 @@ class ClientModel : public QObject
     Q_OBJECT
 
 public:
-    explicit ClientModel(interfaces::Node& node, OptionsModel *optionsModel, QObject *parent = nullptr);
+    explicit ClientModel(interfaces::Node& node, QObject *parent = nullptr);
     ~ClientModel();
 
     interfaces::Node& node() const { return m_node; }
-    OptionsModel *getOptionsModel();
 
     //! Return number of connections, default is in- and outbound (total)
     int getNumConnections(unsigned int flags = CONNECTIONS_ALL) const;
@@ -92,7 +90,6 @@ private:
     std::unique_ptr<interfaces::Handler> m_handler_notify_alert_changed;
     std::unique_ptr<interfaces::Handler> m_handler_notify_block_tip;
     std::unique_ptr<interfaces::Handler> m_handler_notify_header_tip;
-    OptionsModel *optionsModel;
 
     //! A thread to interact with m_node asynchronously
     QThread* const m_thread;

@@ -25,7 +25,6 @@
 
 class NetworkStyle;
 class Notificator;
-class OptionsModel;
 class PlatformStyle;
 class SendCoinsRecipient;
 class WalletController;

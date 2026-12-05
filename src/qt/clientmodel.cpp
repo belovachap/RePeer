@@ -35,10 +35,9 @@
 static int64_t nLastHeaderTipUpdateNotification = 0;
 static int64_t nLastBlockTipUpdateNotification = 0;
 
-ClientModel::ClientModel(interfaces::Node& node, OptionsModel *_optionsModel, QObject *parent) :
+ClientModel::ClientModel(interfaces::Node& node, QObject *parent) :
     QObject(parent),
     m_node(node),
-    optionsModel(_optionsModel),
     m_thread(new QThread(this))
 {
     cachedBestHeaderHeight = -1;
@@ -155,11 +154,6 @@ enum BlockSource ClientModel::getBlockSource() const
     if (m_node.isLoadingBlocks()) return BlockSource::DISK;
     if (getNumConnections() > 0) return BlockSource::NETWORK;
     return BlockSource::NONE;
-}
-
-OptionsModel *ClientModel::getOptionsModel()
-{
-    return optionsModel;
 }
 
 QString ClientModel::formatFullVersion() const

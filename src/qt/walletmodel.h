@@ -19,7 +19,6 @@ enum class OutputType;
 class AddressTableModel;
 class MintingTableModel;
 class ClientModel;
-class OptionsModel;
 class PlatformStyle;
 class RecentRequestsTableModel;
 class SendCoinsRecipient;
@@ -71,7 +70,6 @@ public:
         Unlocked      // wallet->IsCrypted() && !wallet->IsLocked()
     };
 
-    OptionsModel* getOptionsModel() const;
     AddressTableModel* getAddressTableModel() const;
     TransactionTableModel* getTransactionTableModel() const;
     RecentRequestsTableModel* getRecentRequestsTableModel() const;
@@ -168,10 +166,6 @@ private:
     interfaces::Node& m_node;
 
     bool fForceCheckBalanceChanged{false};
-
-    // Wallet has an options model for wallet-specific options
-    // (transaction fee, for example)
-    OptionsModel *optionsModel;
 
     AddressTableModel *addressTableModel;
     MintingTableModel *mintingTableModel;

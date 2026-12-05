@@ -5,7 +5,6 @@
 
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 
 #include <interfaces/node.h>
 #include <util/fs_helpers.h>

@@ -13,7 +13,6 @@
 #include <qt/modaloverlay.h>
 #include <qt/networkstyle.h>
 #include <qt/notificator.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/utilitydialog.h>
 
