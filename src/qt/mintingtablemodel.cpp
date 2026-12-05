@@ -2,7 +2,6 @@
 #include <qt/mintingfilterproxy.h>
 
 #include <kernelrecord.h>
-#include <qt/transactionrecord.h>
 #include <qt/walletmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/bitcoinunits.h>
@@ -229,14 +228,6 @@ public:
         {
             return 0;
         }
-    }
-
-    QString describe(TransactionRecord *rec)
-    {
-        {
-            return TransactionDesc::toHTML(walletModel->node(), walletModel->wallet(), rec, BitcoinUnits::Unit::BTC);  
-        }
-        return QString("");
     }
 
 };
