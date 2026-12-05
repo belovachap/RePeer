@@ -32,7 +32,7 @@ public:
     };
 
 private:
-    WalletModel *model;
+    WalletModel *model{nullptr};
     QTableView *mintingView;
     QComboBox *mintingCombo;
     MintingFilterProxy *mintingProxyModel;
@@ -46,7 +46,6 @@ private Q_SLOTS:
 Q_SIGNALS:
 
 public Q_SLOTS:
-    void exportClicked();
     void chooseMintingInterval(int idx);
 };
 

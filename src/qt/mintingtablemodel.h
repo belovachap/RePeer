@@ -45,14 +45,10 @@ public:
 private:
     WalletModel *walletModel;
     std::unique_ptr<interfaces::Handler> m_handler_transaction_changed;
-    std::unique_ptr<interfaces::Handler> m_handler_show_progress;
     QStringList columns;
     int mintingInterval;
     MintingTablePriv *priv;
     MintingFilterProxy *mintingProxyModel;
-    int cachedNumBlocks;
-
-    QString lookupAddress(const std::string &address, bool tooltip) const;
 
     double getDayToMint(KernelRecord *wtx) const;
     QString formatDayToMint(KernelRecord *wtx) const;

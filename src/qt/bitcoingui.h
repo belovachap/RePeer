@@ -4,7 +4,6 @@
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
-#include <qt/optionsdialog.h>
 
 #include <consensus/amount.h>
 
@@ -26,7 +25,6 @@
 
 class NetworkStyle;
 class Notificator;
-class OptionsModel;
 class PlatformStyle;
 class SendCoinsRecipient;
 class WalletController;
@@ -95,7 +93,6 @@ public:
 protected:
     void changeEvent(QEvent *e) override;
     void closeEvent(QCloseEvent *event) override;
-    void showEvent(QShowEvent *event) override;
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
@@ -124,7 +121,6 @@ private:
     QAction* usedSendingAddressesAction = nullptr;
     QAction* usedReceivingAddressesAction = nullptr;
     QAction* receiveCoinsAction = nullptr;
-    QAction* optionsAction = nullptr;
     QAction* encryptWalletAction = nullptr;
     QAction* backupWalletAction = nullptr;
     QAction* changePassphraseAction = nullptr;
@@ -147,8 +143,6 @@ private:
     MintingView* mintingView = nullptr;
     ModalOverlay* modalOverlay = nullptr;
     InformationWindow* informationWindow = nullptr;
-
-    QMenu* m_network_context_menu = new QMenu(this);
 
 #ifdef Q_OS_MACOS
     CAppNapInhibitor* m_app_nap_inhibitor = nullptr;
@@ -179,9 +173,6 @@ private:
 
     void updateHeadersSyncProgressLabel();
     void updateHeadersPresyncProgressLabel(int64_t height, const QDateTime& blockDate);
-
-    /** Open the OptionsDialog on the specified tab index */
-    void openOptionsDialogWithTab(OptionsDialog::Tab tab);
 
 Q_SIGNALS:
     void quitRequested();
@@ -241,9 +232,6 @@ public Q_SLOTS:
     void gotoReceiveCoinsPage();
     /** Switch to send coins page */
     void gotoSendCoinsPage(QString addr = "");
-
-    /** Show configuration dialog */
-    void optionsClicked();
 
     /** Show window if hidden, unminimize when minimized, rise when obscured or show if hidden and fToggleHidden is true */
     void showNormalIfMinimized() { showNormalIfMinimized(false); }

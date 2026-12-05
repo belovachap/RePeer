@@ -19,7 +19,6 @@ enum class OutputType;
 class AddressTableModel;
 class MintingTableModel;
 class ClientModel;
-class OptionsModel;
 class PlatformStyle;
 class RecentRequestsTableModel;
 class SendCoinsRecipient;
@@ -71,7 +70,6 @@ public:
         Unlocked      // wallet->IsCrypted() && !wallet->IsLocked()
     };
 
-    OptionsModel* getOptionsModel() const;
     AddressTableModel* getAddressTableModel() const;
     TransactionTableModel* getTransactionTableModel() const;
     RecentRequestsTableModel* getRecentRequestsTableModel() const;
@@ -132,7 +130,6 @@ public:
     UnlockContext requestUnlock();
 
     static bool isWalletEnabled();
-    bool canGetAddresses() const;
 
     interfaces::Node& node() const { return m_node; }
     interfaces::Wallet& wallet() const { return *m_wallet; }
@@ -143,8 +140,6 @@ public:
     QString getDisplayName() const;
 
     bool isMultiwallet() const;
-
-    void refresh(bool pk_hash_only = false);
 
     uint256 getLastBlockProcessed() const;
     CBlockIndex* getTip() const;
@@ -168,10 +163,6 @@ private:
     interfaces::Node& m_node;
 
     bool fForceCheckBalanceChanged{false};
-
-    // Wallet has an options model for wallet-specific options
-    // (transaction fee, for example)
-    OptionsModel *optionsModel;
 
     AddressTableModel *addressTableModel;
     MintingTableModel *mintingTableModel;

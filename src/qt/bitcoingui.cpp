@@ -13,8 +13,6 @@
 #include <qt/modaloverlay.h>
 #include <qt/networkstyle.h>
 #include <qt/notificator.h>
-#include <qt/optionsdialog.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/utilitydialog.h>
 
@@ -40,7 +38,6 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
-#include <QCursor>
 #include <QDateTime>
 #include <QFile>
 #include <QInputDialog>
@@ -242,10 +239,6 @@ void BitcoinGUI::createActions()
     quitAction->setStatusTip(tr("Quit application"));
     quitAction->setShortcut(QKeySequence(tr("Ctrl+Q")));
     quitAction->setMenuRole(QAction::QuitRole);
-    optionsAction = new QAction(tr("&Options…"), this);
-    optionsAction->setStatusTip(tr("Modify configuration options for %1").arg(PACKAGE_NAME));
-    optionsAction->setMenuRole(QAction::PreferencesRole);
-    optionsAction->setEnabled(false);
 
     encryptWalletAction = new QAction(tr("&Encrypt Wallet…"), this);
     encryptWalletAction->setStatusTip(tr("Encrypt the private keys that belong to your wallet"));
@@ -287,7 +280,6 @@ void BitcoinGUI::createActions()
     m_close_all_wallets_action = new QAction(tr("Close All Wallets…"), this);
 
     connect(quitAction, &QAction::triggered, this, &BitcoinGUI::quitRequested);
-    connect(optionsAction, &QAction::triggered, this, &BitcoinGUI::optionsClicked);
 
     if(walletFrame)
     {
@@ -384,16 +376,14 @@ void BitcoinGUI::createMenuBar()
     }
     file->addAction(quitAction);
 
-    QMenu *settings = appMenuBar->addMenu(tr("&Settings"));
     if(walletFrame)
     {
+        QMenu *settings = appMenuBar->addMenu(tr("&Settings"));
         settings->addAction(encryptWalletAction);
         settings->addAction(decryptForMintingAction);
         settings->addAction(decryptCompletelyAction);
         settings->addAction(changePassphraseAction);
-        settings->addSeparator();
     }
-    settings->addAction(optionsAction);
 
     QMenu* window_menu = appMenuBar->addMenu(tr("&Window"));
     window_menu->addAction(usedSendingAddressesAction);
@@ -455,9 +445,6 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel, interfaces::BlockAndH
     {
         // Keep up to date with client
         setNetworkActive(m_node.getNetworkActive());
-        connect(connectionsControl, &GUIUtil::ClickableLabel::clicked, [this] {
-            GUIUtil::PopupMenu(m_network_context_menu, QCursor::pos());
-        });
         connect(_clientModel, &ClientModel::numConnectionsChanged, this, &BitcoinGUI::setNumConnections);
         connect(_clientModel, &ClientModel::networkActiveChanged, this, &BitcoinGUI::setNetworkActive);
 
@@ -603,11 +590,6 @@ void BitcoinGUI::setWalletActionsEnabled(bool enabled)
     m_close_all_wallets_action->setEnabled(enabled);
 }
 
-void BitcoinGUI::optionsClicked()
-{
-    openOptionsDialogWithTab(OptionsDialog::TAB_NETWORK);
-}
-
 void BitcoinGUI::gotoOverviewPage()
 {
     overviewAction->setChecked(true);
@@ -662,9 +644,7 @@ void BitcoinGUI::updateNetworkState()
     }
 
     // Don't word-wrap this (fixed-width) tooltip
-    tooltip = QLatin1String("<nobr>") + tooltip + QLatin1String("<br>") +
-              //: A substring of the tooltip. "More actions" are available via the context menu.
-              tr("Click for more actions.") + QLatin1String("</nobr>");
+    tooltip = QLatin1String("<nobr>") + tooltip + QLatin1String("</nobr>");
     connectionsControl->setToolTip(tooltip);
 
     connectionsControl->setThemedPixmap(icon, STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
@@ -678,14 +658,6 @@ void BitcoinGUI::setNumConnections(int count)
 void BitcoinGUI::setNetworkActive(bool network_active)
 {
     updateNetworkState();
-    m_network_context_menu->clear();
-    m_network_context_menu->addAction(
-        network_active ?
-            //: A context menu item.
-            tr("Disable network activity") :
-            //: A context menu item. The network activity was disabled previously.
-            tr("Enable network activity"),
-        [this, new_state = !network_active] { m_node.setNetworkActive(new_state); });
 }
 
 void BitcoinGUI::updateHeadersSyncProgressLabel()
@@ -702,18 +674,6 @@ void BitcoinGUI::updateHeadersPresyncProgressLabel(int64_t height, const QDateTi
     int estHeadersLeft = blockDate.secsTo(QDateTime::currentDateTime()) / Params().GetConsensus().nPowTargetSpacing;
     if (estHeadersLeft > HEADER_HEIGHT_DELTA_SYNC)
         progressBarLabel->setText(tr("Pre-syncing Headers (%1%)…").arg(QString::number(100.0 / (height+estHeadersLeft)*height, 'f', 1)));
-}
-
-void BitcoinGUI::openOptionsDialogWithTab(OptionsDialog::Tab tab)
-{
-    if (!clientModel || !clientModel->getOptionsModel())
-        return;
-
-    auto dlg = new OptionsDialog(this, enableWallet);
-    dlg->setCurrentTab(tab);
-    dlg->setClientModel(clientModel);
-    dlg->setModel(clientModel->getOptionsModel());
-    GUIUtil::ShowModalDialogAsynchronously(dlg);
 }
 
 void BitcoinGUI::setNumBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, SyncType synctype, SynchronizationState sync_state)
@@ -906,11 +866,6 @@ void BitcoinGUI::changeEvent(QEvent *e)
 void BitcoinGUI::closeEvent(QCloseEvent *event)
 {
     Q_EMIT quitRequested();
-}
-
-void BitcoinGUI::showEvent(QShowEvent *event)
-{
-    optionsAction->setEnabled(true);
 }
 
 void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName)

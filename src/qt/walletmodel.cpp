@@ -4,7 +4,6 @@
 #include <qt/clientmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/recentrequeststablemodel.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/transactiontablemodel.h>
@@ -38,7 +37,6 @@ WalletModel::WalletModel(std::unique_ptr<interfaces::Wallet> wallet, ClientModel
     m_wallet(std::move(wallet)),
     m_client_model(&client_model),
     m_node(client_model.node()),
-    optionsModel(client_model.getOptionsModel()),
     addressTableModel(nullptr),
     mintingTableModel(nullptr),
     transactionTableModel(nullptr),
@@ -282,11 +280,6 @@ void WalletModel::sendCoins(WalletModelTransaction& transaction)
     checkBalanceChanged(m_wallet->getBalances()); // update balance immediately, otherwise there could be a short noticeable delay until pollBalanceChanged hits
 }
 
-OptionsModel* WalletModel::getOptionsModel() const
-{
-    return optionsModel;
-}
-
 AddressTableModel* WalletModel::getAddressTableModel() const
 {
     return addressTableModel;
@@ -499,11 +492,6 @@ QString WalletModel::getDisplayName() const
 bool WalletModel::isMultiwallet() const
 {
     return m_node.walletLoader().getWallets().size() > 1;
-}
-
-void WalletModel::refresh(bool pk_hash_only)
-{
-    addressTableModel = new AddressTableModel(this, pk_hash_only);
 }
 
 uint256 WalletModel::getLastBlockProcessed() const

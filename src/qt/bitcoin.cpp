@@ -15,7 +15,6 @@
 #include <qt/initexecutor.h>
 #include <qt/intro.h>
 #include <qt/networkstyle.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/splashscreen.h>
 #include <qt/utilitydialog.h>
@@ -169,28 +168,6 @@ BitcoinApplication::~BitcoinApplication()
     platformStyle = nullptr;
 }
 
-bool BitcoinApplication::createOptionsModel(bool resetSettings)
-{
-    optionsModel = new OptionsModel(node(), this);
-    if (resetSettings) {
-        optionsModel->Reset();
-    }
-    bilingual_str error;
-    if (!optionsModel->Init(error)) {
-        fs::path settings_path;
-        if (gArgs.GetSettingsPath(&settings_path)) {
-            error += Untranslated("\n");
-            std::string quoted_path = strprintf("%s", fs::quoted(fs::PathToString(settings_path)));
-            error.original += strprintf("Settings file %s might be corrupt or invalid.", quoted_path);
-            error.translated += tr("Settings file %1 might be corrupt or invalid.").arg(QString::fromStdString(quoted_path)).toStdString();
-        }
-        InitError(error);
-        QMessageBox::critical(nullptr, PACKAGE_NAME, QString::fromStdString(error.translated));
-        return false;
-    }
-    return true;
-}
-
 void BitcoinApplication::createWindow(const NetworkStyle *networkStyle)
 {
     window = new BitcoinGUI(node(), platformStyle, networkStyle, nullptr);
@@ -310,7 +287,7 @@ void BitcoinApplication::initializeResult(bool success, interfaces::BlockAndHead
 
         // Log this only after AppInitMain finishes, as then logging setup is guaranteed complete
         qInfo() << "Platform customization:" << platformStyle->getName();
-        clientModel = new ClientModel(node(), optionsModel);
+        clientModel = new ClientModel(node());
         window->setClientModel(clientModel, &tip_info);
         if (WalletModel::isWalletEnabled()) {
             m_wallet_controller = new WalletController(*clientModel, platformStyle, this);
@@ -389,8 +366,7 @@ int GuiMain(int argc, char* argv[])
     app.setupPlatformStyle();
 
     /// 3. Application identification
-    // must be set before OptionsModel is initialized or translations are loaded,
-    // as it is used to locate QSettings
+    // must be set before translations are loaded, as it is used to locate QSettings
     QApplication::setOrganizationName(QAPP_ORG_NAME);
     QApplication::setOrganizationDomain(QAPP_ORG_DOMAIN);
     QApplication::setApplicationName(QAPP_APP_NAME_DEFAULT);
@@ -406,7 +382,6 @@ int GuiMain(int argc, char* argv[])
     // - Do not call gArgs.GetDataDirNet() before this step finishes
     // - Do not call Params() before this step
     // - QSettings() will use the new application name after this, resulting in network-specific settings
-    // - Needs to be done before createOptionsModel
     SetupServerArgs(gArgs, init.get());
     // Qt-only: register -generate so only the GUI can enable CPU mining
     gArgs.AddArg("-generate", strprintf("Generate blocks (default: %d)", false), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
@@ -447,11 +422,6 @@ int GuiMain(int argc, char* argv[])
     app.createSplashScreen(networkStyle.data());
 
     app.createNode(*init);
-
-    // Load GUI settings from QSettings
-    if (!app.createOptionsModel(gArgs.GetBoolArg("-resetguisettings", false))) {
-        return EXIT_FAILURE;
-    }
 
     if (did_show_intro) {
         // Store intro dialog settings other than datadir (network specific)

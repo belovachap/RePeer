@@ -4,7 +4,6 @@
 #include <qt/addressbookpage.h>
 #include <qt/addresstablemodel.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/walletmodel.h>
 
@@ -47,8 +46,6 @@ void SendCoinsEntry::on_pasteButton_clicked()
 
 void SendCoinsEntry::on_addressBookButton_clicked()
 {
-    if(!model)
-        return;
     AddressBookPage dlg(platformStyle, AddressBookPage::ForSelection, AddressBookPage::SendingTab, this);
     dlg.setModel(model->getAddressTableModel());
     if(dlg.exec())
@@ -81,9 +78,8 @@ void SendCoinsEntry::clear()
     ui->payTo->clear();
     ui->addAsLabel->clear();
     ui->payAmount->clear();
-    if (model && model->getOptionsModel()) {
-        ui->checkboxSubtractFeeFromAmount->setChecked(model->getOptionsModel()->getSubFeeFromAmount());
-    }
+    // Subtracting the fee from the amount is never the default.
+    ui->checkboxSubtractFeeFromAmount->setChecked(false);
     ui->messageTextLabel->clear();
     ui->messageTextLabel->hide();
     ui->messageLabel->hide();
@@ -109,9 +105,6 @@ void SendCoinsEntry::useAvailableBalanceClicked()
 
 bool SendCoinsEntry::validate(interfaces::Node& node)
 {
-    if (!model)
-        return false;
-
     // Check input validity
     bool retval = true;
 
@@ -215,9 +208,6 @@ void SendCoinsEntry::changeEvent(QEvent* e)
 
 bool SendCoinsEntry::updateLabel(const QString &address)
 {
-    if(!model)
-        return false;
-
     // Fill in label from address book, if address has an associated label
     QString associatedLabel = model->getAddressTableModel()->labelForAddress(address);
     if(!associatedLabel.isEmpty())

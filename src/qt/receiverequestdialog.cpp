@@ -3,7 +3,6 @@
 
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/walletmodel.h>
 
 #include <QDialog>
@@ -67,7 +66,6 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
 
 void ReceiveRequestDialog::updateDisplayUnit()
 {
-    if (!model) return;
     ui->amount_content->setText(BitcoinUnits::formatWithUnit(BitcoinUnit::BTC, info.amount));
 }
 

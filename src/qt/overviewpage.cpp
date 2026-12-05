@@ -9,7 +9,6 @@
 #include <qt/clientmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/transactionfilterproxy.h>
 #include <qt/transactionoverviewwidget.h>
@@ -33,8 +32,8 @@ class TxViewDelegate : public QAbstractItemDelegate
 {
     Q_OBJECT
 public:
-    explicit TxViewDelegate(const PlatformStyle* _platformStyle, QObject* parent = nullptr)
-        : QAbstractItemDelegate(parent), platformStyle(_platformStyle)
+    explicit TxViewDelegate(QObject* parent = nullptr)
+        : QAbstractItemDelegate(parent)
     {
         connect(this, &TxViewDelegate::width_changed, this, &TxViewDelegate::sizeHintChanged);
     }
@@ -141,7 +140,6 @@ Q_SIGNALS:
     void width_changed(const QModelIndex& index) const;
 
 private:
-    const PlatformStyle* platformStyle;
     mutable std::map<int, int> m_minimum_width;
 };
 
@@ -151,7 +149,7 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     QWidget(parent),
     ui(new Ui::OverviewPage),
     m_platform_style{platformStyle},
-    txdelegate(new TxViewDelegate(platformStyle, this))
+    txdelegate(new TxViewDelegate(this))
 {
     ui->setupUi(this);
 
@@ -202,36 +200,31 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
 void OverviewPage::setClientModel(ClientModel *model)
 {
     this->clientModel = model;
-    if (model) {
-        connect(model->getOptionsModel(), &OptionsModel::useEmbeddedMonospacedFontChanged, this, &OverviewPage::setMonospacedFont);
-        setMonospacedFont(model->getOptionsModel()->getUseEmbeddedMonospacedFont());
-    }
+    setMonospacedFont(true);
 }
 
 void OverviewPage::setWalletModel(WalletModel *model)
 {
     this->walletModel = model;
-    if(model && model->getOptionsModel())
-    {
-        // Set up transaction list
-        filter.reset(new TransactionFilterProxy());
-        filter->setSourceModel(model->getTransactionTableModel());
-        filter->setDynamicSortFilter(true);
-        filter->setSortRole(Qt::EditRole);
-        filter->setShowInactive(false);
-        filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
-        ui->listTransactions->setModel(filter.get());
-        ui->listTransactions->setModelColumn(TransactionTableModel::Type);
+    // Set up transaction list
+    filter.reset(new TransactionFilterProxy());
+    filter->setSourceModel(model->getTransactionTableModel());
+    filter->setDynamicSortFilter(true);
+    filter->setSortRole(Qt::EditRole);
+    filter->setShowInactive(false);
+    filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
-        connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
-        connect(filter.get(), &TransactionFilterProxy::rowsMoved, this, &OverviewPage::LimitTransactionRows);
-        LimitTransactionRows();
-        // Keep up to date with wallet
-        setBalance(model->getCachedBalance());
-        connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
-    }
+    ui->listTransactions->setModel(filter.get());
+    ui->listTransactions->setModelColumn(TransactionTableModel::Type);
+
+    connect(filter.get(), &TransactionFilterProxy::rowsInserted, this, &OverviewPage::LimitTransactionRows);
+    connect(filter.get(), &TransactionFilterProxy::rowsRemoved, this, &OverviewPage::LimitTransactionRows);
+    connect(filter.get(), &TransactionFilterProxy::rowsMoved, this, &OverviewPage::LimitTransactionRows);
+    LimitTransactionRows();
+    // Keep up to date with wallet
+    setBalance(model->getCachedBalance());
+    connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
 
     // update the display unit, to not use the default ("BTC")
     updateDisplayUnit();
@@ -260,17 +253,15 @@ void OverviewPage::LimitTransactionRows()
 
 void OverviewPage::updateDisplayUnit()
 {
-    if (walletModel && walletModel->getOptionsModel()) {
-        const auto& balances = walletModel->getCachedBalance();
-        if (balances.balance != -1) {
-            setBalance(balances);
-        }
-
-        // Update txdelegate->unit with the current unit
-        txdelegate->unit = BitcoinUnit::BTC;
-
-        ui->listTransactions->update();
+    const auto& balances = walletModel->getCachedBalance();
+    if (balances.balance != -1) {
+        setBalance(balances);
     }
+
+    // Update txdelegate->unit with the current unit
+    txdelegate->unit = BitcoinUnit::BTC;
+
+    ui->listTransactions->update();
 }
 
 void OverviewPage::showOutOfSyncWarning(bool fShow)

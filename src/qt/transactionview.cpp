@@ -9,7 +9,6 @@
 #include <qt/csvmodelwriter.h>
 #include <qt/editaddressdialog.h>
 #include <qt/guiutil.h>
-#include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/transactiondescdialog.h>
 #include <qt/transactionfilterproxy.h>
@@ -212,11 +211,6 @@ void TransactionView::setModel(WalletModel *_model)
     }
 }
 
-void TransactionView::changeEvent(QEvent* e)
-{
-    QWidget::changeEvent(e);
-}
-
 void TransactionView::chooseDate(int idx)
 {
     if (!transactionProxyModel) return;
@@ -295,10 +289,6 @@ void TransactionView::changedAmount()
 
 void TransactionView::exportClicked()
 {
-    if (!model || !model->getOptionsModel()) {
-        return;
-    }
-
     // CSV is currently the only supported format
     QString filename = GUIUtil::getSaveFileName(this,
         tr("Export Transaction History"), QString(),
@@ -397,7 +387,7 @@ void TransactionView::copyTxPlainText()
 
 void TransactionView::editLabel()
 {
-    if(!transactionView->selectionModel() ||!model)
+    if(!transactionView->selectionModel())
         return;
     QModelIndexList selection = transactionView->selectionModel()->selectedRows();
     if(!selection.isEmpty())
