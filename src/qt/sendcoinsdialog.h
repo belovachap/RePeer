@@ -16,7 +16,6 @@
 class PlatformStyle;
 class SendCoinsEntry;
 class SendCoinsRecipient;
-enum class SynchronizationState;
 namespace wallet {
 class CCoinControl;
 } // namespace wallet
@@ -78,7 +77,6 @@ private Q_SLOTS:
     void removeEntry(SendCoinsEntry* entry);
     void useAvailableBalance(SendCoinsEntry* entry);
     void refreshBalance();
-    void updateNumberOfBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, bool headers, SynchronizationState sync_state);
 
 Q_SIGNALS:
     // Fired when a message should be reported to the user

@@ -2,13 +2,10 @@
 #include <qt/mintingfilterproxy.h>
 
 #include <kernelrecord.h>
-#include <qt/transactiondesc.h>
 #include <qt/transactionrecord.h>
-//#include <qt/guiutil.h>
 #include <qt/walletmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/bitcoinunits.h>
-#include <qt/addresstablemodel.h>
 
 #include <wallet/wallet.h>
 #include <validation.h>
@@ -268,10 +265,6 @@ static std::vector< TransactionNotification2 > vQueueNotifications;
 
 static void NotifyTransactionChanged(MintingTableModel *ttm, const uint256 &hash, ChangeType status)
 {
-    // Find transaction in wallet
-    // Determine whether to show transaction or not (determine this here so that no relocking is needed in GUI thread)
-   // bool showTransaction = TransactionRecord::showTransaction();
-
     TransactionNotification2 notification(hash, status);
 
     if (fQueueNotifications)
@@ -286,8 +279,7 @@ MintingTableModel::MintingTableModel(WalletModel *parent) :
         QAbstractTableModel(parent),
         walletModel(parent),
         mintingInterval(1440*30),
-        priv(new MintingTablePriv(walletModel, this)),
-        cachedNumBlocks(0)
+        priv(new MintingTablePriv(walletModel, this))
 {
     columns << tr("Transaction") <<  tr("Address") << tr("Age") << tr("Balance") << tr("CoinDay") << tr("MintProbability");
 
@@ -432,21 +424,6 @@ QVariant MintingTableModel::data(const QModelIndex &index, int role) const
 void MintingTableModel::setMintingInterval(int interval)
 {
     mintingInterval = interval;
-}
-
-QString MintingTableModel::lookupAddress(const std::string &address, bool tooltip) const
-{
-    QString label = walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(address));
-    QString description;
-    if(!label.isEmpty())
-    {
-        description += label + QString(" ");
-    }
-    if(label.isEmpty() || tooltip)
-    {
-        description += QString(" (") + QString::fromStdString(address) + QString(")");
-    }
-    return description;
 }
 
 double MintingTableModel::getDayToMint(KernelRecord *wtx) const

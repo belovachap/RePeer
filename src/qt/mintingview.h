@@ -46,7 +46,6 @@ private Q_SLOTS:
 Q_SIGNALS:
 
 public Q_SLOTS:
-    void exportClicked();
     void chooseMintingInterval(int idx);
 };
 

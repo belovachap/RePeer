@@ -211,11 +211,6 @@ void TransactionView::setModel(WalletModel *_model)
     }
 }
 
-void TransactionView::changeEvent(QEvent* e)
-{
-    QWidget::changeEvent(e);
-}
-
 void TransactionView::chooseDate(int idx)
 {
     if (!transactionProxyModel) return;

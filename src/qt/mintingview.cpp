@@ -8,7 +8,6 @@
 #include <qt/walletmodel.h>
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
-#include <qt/csvmodelwriter.h>
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -86,11 +85,7 @@ MintingView::MintingView(QWidget *parent) :
     vlayout->setSpacing(0);
     int width = view->verticalScrollBar()->sizeHint().width();
     // Cover scroll bar width with spacing
-#ifdef Q_WS_MAC
-    hlayout->addSpacing(width+2);
-#else
     hlayout->addSpacing(width);
-#endif
     // Always show scroll bar
     view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     view->setTabKeyNavigation(false);
@@ -133,13 +128,8 @@ void MintingView::setModel(WalletModel *model)
 
         mintingView->horizontalHeader()->resizeSection(
                 MintingTableModel::Address, 300);
-#if QT_VERSION < 0x050000
-        mintingView->horizontalHeader()->setResizeMode(
-                MintingTableModel::TxHash, QHeaderView::Stretch);
-#else
         mintingView->horizontalHeader()->setSectionResizeMode(
                 MintingTableModel::TxHash, QHeaderView::Stretch);
-#endif
 
         mintingView->horizontalHeader()->resizeSection(
                 MintingTableModel::Age, 60);
@@ -172,34 +162,6 @@ void MintingView::chooseMintingInterval(int idx)
     }
     model->getMintingTableModel()->setMintingInterval(interval);
     mintingProxyModel->invalidate();
-}
-
-void MintingView::exportClicked()
-{
-    // CSV is currently the only supported format
-    QString filename = GUIUtil::getSaveFileName(
-            this,
-            tr("Export Minting Data"), QString(),
-            tr("Comma separated file (*.csv)"), nullptr);
-
-    if (filename.isNull()) return;
-
-    CSVModelWriter writer(filename);
-
-    // name, column, role
-    writer.setModel(mintingProxyModel);
-    writer.addColumn(tr("Address"), MintingTableModel::Address);
-    writer.addColumn(tr("Transaction"), MintingTableModel::TxHash);
-    writer.addColumn(tr("Age"), MintingTableModel::Age);
-    writer.addColumn(tr("CoinDay"), MintingTableModel::CoinDay);
-    writer.addColumn(tr("Balance"), MintingTableModel::Balance);
-    writer.addColumn(tr("MintingProbability"), MintingTableModel::MintProbability);
-
-    if(!writer.write())
-    {
-        QMessageBox::critical(this, tr("Error exporting"), tr("Could not write to file %1.").arg(filename),
-                              QMessageBox::Abort, QMessageBox::Abort);
-    }
 }
 
 void MintingView::contextualMenu(const QPoint &point)

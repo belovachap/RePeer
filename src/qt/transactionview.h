@@ -60,9 +60,6 @@ public:
         MINIMUM_COLUMN_WIDTH = 23
     };
 
-protected:
-    void changeEvent(QEvent* e) override;
-
 private:
     WalletModel *model{nullptr};
     TransactionFilterProxy *transactionProxyModel{nullptr};
