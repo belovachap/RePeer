@@ -496,7 +496,10 @@ bool WalletModel::isMultiwallet() const
 
 void WalletModel::refresh(bool pk_hash_only)
 {
-    addressTableModel = new AddressTableModel(this, pk_hash_only);
+    // AddressBookPage and EditAddressDialog hold raw pointers to the
+    // AddressTableModel, so the object must stay stable. Re-initialise it in
+    // place rather than replacing it.
+    addressTableModel->refresh(pk_hash_only);
 }
 
 uint256 WalletModel::getLastBlockProcessed() const

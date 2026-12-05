@@ -340,6 +340,13 @@ void AddressTableModel::updateEntry(const QString &address,
     priv->updateEntry(address, label, isMine, purpose, status);
 }
 
+void AddressTableModel::refresh(bool pk_hash_only)
+{
+    beginResetModel();
+    priv->refreshAddressTable(walletModel->wallet(), pk_hash_only);
+    endResetModel();
+}
+
 QString AddressTableModel::addRow(const QString &type, const QString &label, const QString &address, const OutputType address_type)
 {
     std::string strLabel = label.toStdString();
