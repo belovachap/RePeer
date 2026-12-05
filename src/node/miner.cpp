@@ -28,6 +28,7 @@
 #include <node/context.h>
 #include <node/interface_ui.h>
 #include <util/exception.h>
+#include <util/string.h>
 #include <util/thread.h>
 #include <wallet/coincontrol.h>
 #include <wallet/spend.h>
@@ -55,6 +56,19 @@ static MinterThreads m_minter_threads GUARDED_BY(g_minter_threads_mutex);
 
 static std::atomic<bool> g_mining_active{false};
 static std::thread g_mining_thread;
+
+//! Number of blocks successfully mined by the CPU proof-of-work miner.
+static std::atomic<uint64_t> g_cpu_blocks_mined{0};
+//! Number of proof-of-stake blocks successfully minted.
+static std::atomic<uint64_t> g_pos_blocks_minted{0};
+//! Interval in seconds at which the mining and minting status is logged.
+static constexpr int MINING_STATUS_LOG_INTERVAL_SECONDS{60};
+//! Guards the mining status logger thread and its reference count.
+static GlobalMutex g_status_logger_mutex;
+//! Number of subsystems (CPU mining, stake minting) that need status logging.
+static int g_status_logger_refs GUARDED_BY(g_status_logger_mutex){0};
+static bool g_status_logger_running GUARDED_BY(g_status_logger_mutex){false};
+static std::thread g_status_logger_thread GUARDED_BY(g_status_logger_mutex);
 
 namespace node {
 
@@ -707,7 +721,8 @@ void PoSMiner(NodeContext& m_node, CWallet* pwallet)
                 LogPrintf("CPUMiner : proof-of-stake block found %s\n", pblock->GetHash().ToString());
                 try {
                     ProcessBlockFound(pblock, Params(), m_node);
-                    }
+                    ++g_pos_blocks_minted;
+                }
                 catch (const std::runtime_error &e)
                 {
                     LogPrintf("PeercoinMiner runtime error: %s\n", e.what());
@@ -770,18 +785,21 @@ void static ThreadStakeMinter(NodeContext& m_node, CWallet* pwallet)
 void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet)
 {
     const std::string name = wallet->GetName();
-    LOCK(g_minter_threads_mutex);
-    if (m_minter_threads.count(name)) {
-        // Assigning over a running std::thread would call std::terminate.
-        LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
-        return;
-    }
-    auto thread = std::thread([&m_node, wallet]() {
-        util::TraceThread("minter", [&m_node, wallet]() {
-            ThreadStakeMinter(m_node, wallet.get());
+    {
+        LOCK(g_minter_threads_mutex);
+        if (m_minter_threads.count(name)) {
+            // Assigning over a running std::thread would call std::terminate.
+            LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
+            return;
+        }
+        auto thread = std::thread([&m_node, wallet]() {
+            util::TraceThread("minter", [&m_node, wallet]() {
+                ThreadStakeMinter(m_node, wallet.get());
+            });
         });
-    });
-    m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
+        m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
+    }
+    StartMiningStatusLogger();
 }
 
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script)
@@ -858,6 +876,8 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
             LogPrintf("GenerateBlocks: ProcessNewBlock failed\n");
             return false;
         }
+        ++g_cpu_blocks_mined;
+        LogPrintf("GenerateBlocks: proof-of-work block mined: %s\n", pblock->GetHash().ToString());
     }
     return true;
 }
@@ -871,6 +891,79 @@ static std::vector<std::shared_ptr<CWallet>> MintingWallets()
         wallets.push_back(entry.first);
     }
     return wallets;
+}
+
+//! Log what proof-of-work mining and proof-of-stake minting is currently
+//! doing. Called periodically by the mining status logger thread.
+static void LogMiningStatus()
+{
+    // MintingWallets() only copies shared pointers while holding the (leaf)
+    // minter threads mutex; wallet state is queried after that lock has been
+    // released again.
+    std::vector<std::string> minters;
+    for (const auto& wallet : MintingWallets()) {
+        minters.push_back(strprintf("%s (%s%s)", wallet->GetName(),
+                                    wallet->IsLocked() ? "locked" : "unlocked",
+                                    wallet->m_should_stop_minting ? ", stopping" : ""));
+    }
+
+    const std::string minting{minters.empty() ? std::string("inactive (no wallets minting)")
+                                              : Join(minters, ", ")};
+
+    LogPrintf("Mining status: proof-of-work mining %s, %s block(s) mined; "
+              "proof-of-stake minting %s, %s block(s) minted\n",
+              g_mining_active.load(std::memory_order_relaxed) ? "active" : "inactive",
+              std::to_string(g_cpu_blocks_mined.load(std::memory_order_relaxed)),
+              minting,
+              std::to_string(g_pos_blocks_minted.load(std::memory_order_relaxed)));
+}
+
+//! Periodically write the mining and minting status to the log.
+static void MiningStatusLogger()
+{
+    util::ThreadRename("mining-status");
+    do {
+        LogMiningStatus();
+        // Sleep in one second slices so that stopping the logger does not
+        // have to wait out a full interval.
+        for (int i = 0; i < MINING_STATUS_LOG_INTERVAL_SECONDS; ++i) {
+            {
+                LOCK(g_status_logger_mutex);
+                if (!g_status_logger_running) break;
+            }
+            UninterruptibleSleep(std::chrono::seconds{1});
+        }
+    } while (WITH_LOCK(g_status_logger_mutex, return g_status_logger_running));
+    LogPrintf("Mining status logger stopped\n");
+}
+
+//! Start logging the mining and minting status periodically. The logger is
+//! reference counted, so it keeps running as long as at least one subsystem
+//! (CPU mining or stake minting) still needs it.
+static void StartMiningStatusLogger()
+{
+    LOCK(g_status_logger_mutex);
+    if (++g_status_logger_refs > 1) return;
+    assert(!g_status_logger_running);
+    g_status_logger_running = true;
+    g_status_logger_thread = std::thread(MiningStatusLogger);
+}
+
+//! Stop logging the mining and minting status once no subsystem needs it
+//! anymore.
+static void StopMiningStatusLogger()
+{
+    std::thread thread;
+    {
+        LOCK(g_status_logger_mutex);
+        if (g_status_logger_refs == 0) return;
+        if (--g_status_logger_refs > 0) return;
+        g_status_logger_running = false;
+        // Move the thread out so it can be joined without holding the lock,
+        // which the logger thread needs to acquire to notice the stop.
+        thread = std::move(g_status_logger_thread);
+    }
+    thread.join();
 }
 
 static void ThreadCPUminer(NodeContext& m_node)
@@ -922,6 +1015,7 @@ void StartMining(NodeContext& m_node)
 {
     g_mining_active.store(true, std::memory_order_relaxed);
     g_mining_thread = std::thread([&m_node]() { ThreadCPUminer(m_node); });
+    StartMiningStatusLogger();
 }
 
 void StopMining()
@@ -930,6 +1024,7 @@ void StopMining()
     if (g_mining_thread.joinable()) {
         g_mining_thread.join();
     }
+    StopMiningStatusLogger();
 }
 
 void StopMintStake(const std::string& wallet_name)
@@ -949,6 +1044,7 @@ void StopMintStake(const std::string& wallet_name)
     if (entry.second.joinable()) {
         entry.second.join();
     }
+    StopMiningStatusLogger();
 }
 
 void StopAllMintStakes()
@@ -967,5 +1063,6 @@ void StopAllMintStakes()
             entry.second.join();
         }
     }
+    StopMiningStatusLogger();
 }
 } // namespace node
