@@ -636,22 +636,31 @@ bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBl
 }
 
 // Check kernel hash target and coinstake signature
+// On failure, state is invalid if the proof is bad, and an error if the check
+// could not be completed for a reason local to this node (transaction index
+// unavailable, block file unreadable). Callers must not mark the block invalid
+// in the error case.
 bool CheckProofOfStake(BlockValidationState &state, CBlockIndex* pindexPrev, const CTransactionRef& tx, unsigned int nBits, uint256& hashProofOfStake, unsigned int nTimeTx, Chainstate& chainstate)
 {
     if (!tx->IsCoinStake())
-        return error("CheckProofOfStake() : called on non-coinstake %s", tx->GetHash().ToString());
+        return state.Error(strprintf("%s: called on non-coinstake %s", __func__, tx->GetHash().ToString()));
 
     // Kernel (input 0) must match the stake hash target per coin age (nBits)
     const CTxIn& txin = tx->vin[0];
 
     // Transaction index is required to get to block header
     if (!g_txindex)
-        return error("CheckProofOfStake() : transaction index not available");
+        return state.Error(strprintf("%s: transaction index not available", __func__));
 
     // Get transaction index for the previous transaction
     CDiskTxPos postx;
+    // The index cannot tell a transaction that does not exist from one that is
+    // not indexed yet, so this case keeps its previous outcome: the block is
+    // rejected.
     if (!g_txindex->FindTxPosition(txin.prevout.hash, postx))
-        return error("CheckProofOfStake() : tx index not found");  // tx index not found
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cs-kernel-not-found",
+            strprintf("%s: kernel transaction %s of coinstake %s not found in the transaction index",
+                __func__, txin.prevout.hash.ToString(), tx->GetHash().ToString()));
 
     // Read txPrev and header of its block
     CBlockHeader header;
@@ -660,15 +669,16 @@ bool CheckProofOfStake(BlockValidationState &state, CBlockIndex* pindexPrev, con
         CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
         try {
             file >> header;
-            fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
+            if (fseek(file.Get(), postx.nTxOffset, SEEK_CUR))
+                return state.Error(strprintf("%s: fseek failed while reading kernel transaction %s", __func__, txin.prevout.hash.ToString()));
             file >> txPrev;
         } catch (std::exception &e) {
-            return error("%s() : deserialize or I/O error in CheckProofOfStake()", __PRETTY_FUNCTION__);
+            return state.Error(strprintf("%s: deserialize or I/O error while reading kernel transaction %s", __func__, txin.prevout.hash.ToString()));
         }
     }
 
     if (txPrev->GetHash() != txin.prevout.hash)
-        return error("%s() : txid mismatch in CheckProofOfStake()", __PRETTY_FUNCTION__);
+        return state.Error(strprintf("%s: transaction index returned the wrong transaction for %s", __func__, txin.prevout.hash.ToString()));
 
     // The kernel outpoint index comes from the (untrusted) coinstake. Make sure
     // it refers to an existing output before it is used to index txPrev->vout
