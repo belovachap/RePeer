@@ -290,7 +290,11 @@ CoinsResult AvailableCoins(const CWallet& wallet,
             }
 
             if (feerate) {
-                CAmount input_fee = feerate->GetFee(input_bytes);
+                // An output we cannot sign has no spendable value. Never feed a
+                // negative (undetermined) input size into the fee rate: that
+                // would violate the COutput invariant that an unknown input
+                // size implies a zero fee, and abort the wallet.
+                const CAmount input_fee = input_bytes < 0 ? 0 : feerate->GetFee(input_bytes);
                 result.Add(GetOutputType(type, is_from_p2sh),
                            COutput(outpoint, output, nDepth, input_bytes, spendable, solvable, safeTx, wtx.GetTxTime(), tx_from_me, input_fee));
             } else {

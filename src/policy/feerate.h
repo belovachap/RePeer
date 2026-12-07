@@ -53,8 +53,9 @@ public:
      * Return the fee in satoshis for the given vsize in vbytes.
      * If the calculated fee would have fractional satoshis, then the
      * returned fee will always be rounded up to the nearest satoshi.
+     * A negative size (i.e. an undetermined size) is treated as a size of 0.
      */
-    CAmount GetFee(uint32_t num_bytes) const;
+    CAmount GetFee(int64_t num_bytes) const;
 
     /**
      * Return the fee in satoshis for a vsize of 1000 vbytes

@@ -3030,6 +3030,8 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
     CAmount nCredit = 0;
     CScript scriptPubKeyKernel;
     CScript scriptPubKeyOut;
+    //! Script for the extra minter key output (only used when bMinterKey is set)
+    CScript scriptPubKeyMinter;
     bool bMinterKey = false;
 
     for (const auto& pcoin : result->GetInputSet())
@@ -3081,44 +3083,16 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
                         LogPrintf("CreateCoinStake : no support for kernel type=%s\n", GetTxnOutputType(whichType));
                     break;  // only support pay to public key and pay to address and pay to witness keyhash
                 }
-                if (whichType == TxoutType::PUBKEYHASH || whichType == TxoutType::WITNESS_V0_KEYHASH) // pay to address type or witness keyhash
-                {
-                    // convert to pay to public key type
-                    std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyKernel);
-                    if (!provider) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get signing provider for output %s\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    CKeyID ckey = CKeyID(uint160(vSolutions[0]));
-                    CPubKey pkey;
-                    if (!provider.get()->GetPubKey(ckey, pkey)) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get key for output %s\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
-                }
-                else if (whichType == TxoutType::PUBKEY)
-                    scriptPubKeyOut = scriptPubKeyKernel;
-                else if (whichType == TxoutType::WITNESS_V1_TAPROOT) {
-                    std::vector<valtype> vSolutionsTmp;
-                    CScript scriptPubKeyTmp = GetScriptForDestination(destination);
-                    Solver(scriptPubKeyTmp, vSolutionsTmp);
-                    std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyTmp);
-                    if (!provider) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get signing provider for minter output\n");
-                        break;
-                    }
-                    CKeyID ckey = CKeyID(uint160(vSolutionsTmp[0]));
-                    CPubKey pkey;
-                    if (!provider.get()->GetPubKey(ckey, pkey)) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get key for minter output\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
+                // Return the staked coins and the mint reward to the same script
+                // the kernel output was paid to. Rewriting the kernel script as a
+                // bare pay-to-public-key output would create an output the wallet
+                // has no solving data for, which makes the mint reward unspendable.
+                scriptPubKeyOut = pcoin->txout.scriptPubKey;
+
+                if (whichType == TxoutType::WITNESS_V1_TAPROOT) {
+                    // Pay the extra minter key output to the wallet's own minting
+                    // address, which the wallet is guaranteed to be able to sign.
+                    scriptPubKeyMinter = GetScriptForDestination(destination);
                     bMinterKey = true;
                 }
 
@@ -3129,9 +3103,7 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
 
                 if (bMinterKey) {
                     // extra output for minter key
-                    txNew.vout.push_back(CTxOut(0, scriptPubKeyOut));
-                    // redefine scriptPubKeyOut to send output to input address
-                    scriptPubKeyOut = scriptPubKeyKernel;
+                    txNew.vout.push_back(CTxOut(0, scriptPubKeyMinter));
                 }
 
                 if (bDebug)
