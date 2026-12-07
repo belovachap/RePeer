@@ -3166,7 +3166,12 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
 
         // Attempt to add more inputs
         // Only add coins of the same key/address as kernel
-        if (((pcoin->txout.scriptPubKey == scriptPubKeyKernel || pcoin->txout.scriptPubKey == txNew.vout[1].scriptPubKey))
+        // Note: txNew.vout[1] is the extra minter key output and only exists
+        // when bMinterKey is set. Indexing it unconditionally reads out of
+        // bounds for non-taproot kernels, where vout only holds the empty
+        // placeholder at index 0.
+        if (((pcoin->txout.scriptPubKey == scriptPubKeyKernel ||
+             (bMinterKey && pcoin->txout.scriptPubKey == txNew.vout[1].scriptPubKey)))
             && (pcoin->outpoint.hash != txNew.vin[0].prevout.hash)
             && pwallet->m_combine_coins)
         {
