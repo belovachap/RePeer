@@ -33,7 +33,7 @@ find_package(SQLite3 REQUIRED)
 
 # Submodules
 
-## crc32c
+## crc32cd3333d8caf06b
 set(CRC32C_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(CRC32C_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(CRC32C_USE_GLOG OFF CACHE BOOL "" FORCE)
@@ -626,6 +626,7 @@ add_executable(repeer-test
   src/test/wallet_spend_tests.cpp
   src/test/wallet_subtract_fee_tests.cpp
   src/test/wallet_unlocking_tests.cpp
+  src/test/wallet_mint_reward_tests.cpp
   
   src/test/util/setup_common.cpp
   src/test/util/setup_common.h
