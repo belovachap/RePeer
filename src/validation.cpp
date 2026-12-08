@@ -1907,7 +1907,7 @@ bool PeercoinContextualBlockChecks(const CBlock& block, BlockValidationState& st
     uint64_t nStakeModifier = 0;
     bool fGeneratedStakeModifier = false;
     if (!ComputeNextStakeModifier(pindex, nStakeModifier, fGeneratedStakeModifier, chainstate))
-        return error("ConnectBlock() : ComputeNextStakeModifier() failed");
+        return state.Error(strprintf("%s: ComputeNextStakeModifier() failed", __func__));
 
     // compute nStakeModifierChecksum begin
     unsigned int nFlagsBackup      = pindex->nFlags;
@@ -1916,7 +1916,7 @@ bool PeercoinContextualBlockChecks(const CBlock& block, BlockValidationState& st
 
     // set necessary pindex fields
     if (!pindex->SetStakeEntropyBit(nEntropyBit))
-        return error("ConnectBlock() : SetStakeEntropyBit() failed");
+        return state.Error(strprintf("%s: SetStakeEntropyBit() failed", __func__));
     pindex->SetStakeModifier(nStakeModifier, fGeneratedStakeModifier);
     pindex->hashProofOfStake = hashProofOfStake;
 
@@ -1929,7 +1929,8 @@ bool PeercoinContextualBlockChecks(const CBlock& block, BlockValidationState& st
     // compute nStakeModifierChecksum end
 
     if (!CheckStakeModifierCheckpoints(pindex->nHeight, nStakeModifierChecksum))
-        return error("ConnectBlock() : Rejected by stake modifier checkpoint height=%d, modifier=0x%016llx", pindex->nHeight, nStakeModifier);
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-stake-modifier-checkpoint",
+            strprintf("%s: rejected by stake modifier checkpoint height=%d, modifier=0x%016llx", __func__, pindex->nHeight, nStakeModifier));
 
     if (fJustCheck)
         return true;
@@ -1942,7 +1943,7 @@ bool PeercoinContextualBlockChecks(const CBlock& block, BlockValidationState& st
         pindex->hashProofOfStake = hashProofOfStake;
     }
     if (!pindex->SetStakeEntropyBit(nEntropyBit))
-        return error("ConnectBlock() : SetStakeEntropyBit() failed");
+        return state.Error(strprintf("%s: SetStakeEntropyBit() failed", __func__));
     pindex->SetStakeModifier(nStakeModifier, fGeneratedStakeModifier);
     pindex->nStakeModifierChecksum = nStakeModifierChecksum;
     chainstate.m_blockman.m_dirty_blockindex.insert(pindex); // queue a write to disk
@@ -3878,6 +3879,14 @@ bool Chainstate::AcceptBlock(const std::shared_ptr<const CBlock>& pblock, BlockV
 
     // peercoin: check PoS
     if (fCheckPoS && !PeercoinContextualBlockChecks(block, state, pindex, false, m_chainman.ActiveChainstate())) {
+        if (state.IsError()) {
+            // A local failure (transaction index unavailable, kernel transaction
+            // unreadable, inconsistent block index) says nothing about the block.
+            // Leave it unmarked so that it can be processed again.
+            return error("%s: proof-of-stake check could not be completed for block %s: %s", __func__, block.GetHash().ToString(), state.ToString());
+        }
+        // Log the specific reason before it is replaced by the generic "bad-pos".
+        LogPrintf("%s: proof-of-stake check failed for block %s: %s\n", __func__, block.GetHash().ToString(), state.ToString());
         pindex->nStatus |= BLOCK_FAILED_VALID;
         m_blockman.m_dirty_blockindex.insert(pindex);
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-pos", "proof of stake is incorrect");
