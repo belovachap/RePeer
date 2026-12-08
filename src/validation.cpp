@@ -2121,7 +2121,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         {
             CAmount txfee = 0;
             TxValidationState tx_state;
-            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, Params().GetConsensus(), tx.nTime ? tx.nTime : block.nTime, (pindex->pprev? pindex->pprev->nMoneySupply : 0))) {
+            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, Params().GetConsensus(), tx.nTime ? tx.nTime : block.nTime, (pindex->pprev? pindex->pprev->nMoneySupply : 0), pindex->pprev)) {
                 // Any transaction validation failure in ConnectBlock is a block consensus failure
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
                             tx_state.GetRejectReason(), tx_state.GetDebugMessage());
@@ -4842,7 +4842,7 @@ double GuessVerificationProgress(const ChainTxData& data, const CBlockIndex *pin
 // guaranteed to be in main chain by sync-checkpoint. This rule is
 // introduced to help nodes establish a consistent view of the coin
 // age (trust score) of competing branches.
-bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, uint64_t& nCoinAge, unsigned int nTimeTx, bool isTrueCoinAge)
+bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, const CBlockIndex* pindexPrev, uint64_t& nCoinAge, unsigned int nTimeTx, bool isTrueCoinAge)
 {
     arith_uint256 bnCentSecond = 0;  // coin age in the unit of cent-seconds
     nCoinAge = 0;
@@ -4850,48 +4850,36 @@ bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, uint64_t& n
     if (tx.IsCoinBase())
         return true;
 
-    // Transaction index is required to get to block header
-    if (!g_txindex)
-        return false;  // Transaction index not available
+    // The value, transaction timestamp and block height of each input come
+    // from the UTXO set, and the block time from the block index of the chain
+    // that ends in pindexPrev. The transaction index is deliberately not used
+    // here: it is updated asynchronously and may be behind, or not yet
+    // created, while a block is being validated.
+    if (!pindexPrev)
+        return error("%s: no previous block given", __func__);
 
     for (const auto& txin : tx.vin)
     {
-        // First try finding the previous transaction in database
         const COutPoint &prevout = txin.prevout;
         Coin coin;
 
-        if (isTrueCoinAge && !view.GetCoin(prevout, coin))
+        if (!view.GetCoin(prevout, coin))
             continue;  // previous transaction not in main chain
         if (nTimeTx < coin.nTime)
             return false;  // Transaction timestamp violation
 
-        CDiskTxPos postx;
-        CBlockHeader header;
-        CTransactionRef txPrev;
-        if (!g_txindex->FindTxPosition(prevout.hash, postx))
-            return error("%s() : tx missing in tx index in GetCoinAge()", __PRETTY_FUNCTION__);
-        // A cached entry is only used for the position the index reports now, so
-        // one left over from before a reorg is never returned.
-        if (!g_txindex->GetCachedTx(prevout.hash, postx, header, txPrev)) {
-            CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
-            try {
-                file >> header;
-                fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
-                file >> txPrev;
-            } catch (std::exception &e) {
-                return error("%s() : deserialize or I/O error in GetCoinAge()", __PRETTY_FUNCTION__);
-            }
-            g_txindex->CacheTx(prevout.hash, postx, header, txPrev);
-        }
+        // Block that contains the previous transaction, on the chain of pindexPrev
+        const int nHeightFrom = static_cast<int>(coin.nHeight);
+        const CBlockIndex* pindexFrom = pindexPrev->GetAncestor(nHeightFrom);
+        if (!pindexFrom)
+            return error("%s: input %s at height %d is not in a block of this chain", __func__, prevout.ToString(), nHeightFrom);
+        const int64_t nTimeBlockFrom = pindexFrom->GetBlockTime();
 
-        if (txPrev->GetHash() != prevout.hash)
-            return error("%s() : txid mismatch in GetCoinAge()", __PRETTY_FUNCTION__);
-
-        if (header.GetBlockTime() + Params().GetConsensus().nStakeMinAge > nTimeTx)
+        if (nTimeBlockFrom + Params().GetConsensus().nStakeMinAge > nTimeTx)
             continue; // only count coins meeting min age requirement
 
-        int64_t nValueIn = txPrev->vout[txin.prevout.n].nValue;
-        int nEffectiveAge = nTimeTx-(txPrev->nTime ? txPrev->nTime : header.GetBlockTime());
+        int64_t nValueIn = coin.out.nValue;
+        int nEffectiveAge = nTimeTx-(coin.nTime ? coin.nTime : nTimeBlockFrom);
 
         if (!isTrueCoinAge || IsProtocolV09(nTimeTx))
             nEffectiveAge = std::min(nEffectiveAge, 365 * 24 * 60 * 60);
