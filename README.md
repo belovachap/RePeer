@@ -10,6 +10,8 @@ RePeer is a descendant of the Peercoin Core code base starting at the v0.15.2ppc
 
 It assumes a specific target environment, Debian 13 amd64 GNOME, which helps reduce the complexity of the underlying C++ code and build setup.
 
+It will also implement fixes for the latest CVE reports from Bitcoin Core: [https://bitcoincore.org/en/security-advisories#past-security-advisories](https://bitcoincore.org/en/security-advisories#past-security-advisories)
+
 ## Branches and Tags
 
 RePeer is tightly coupled to Debian releases. For example, you will find the "repeer-13" branch which assumes it is being built against Debian 13 amd64 GNOME.
