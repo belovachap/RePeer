@@ -204,8 +204,9 @@ private:
     void SortForBlock(const CTxMemPool::setEntries& package, std::vector<CTxMemPool::txiter>& sortedEntries);
 };
 
-/** Modify the extranonce in a block */
-void IncrementExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, unsigned int& nExtraNonce);
+/** Modify the extranonce in a block.
+ *  n_nonce_base gives each parallel miner a disjoint extra-nonce range. */
+void IncrementExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, unsigned int& nExtraNonce, unsigned int n_nonce_base = 0);
 int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev);
 
 namespace boost {
@@ -218,7 +219,7 @@ void StopAllMintStakes();
 bool SignBlock(CBlock& block, const CWallet& keystore);
 
 /** Generate blocks (proof-of-work mining) */
-bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script);
+bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script, unsigned int n_nonce_base = 0);
 void StartMining(NodeContext& m_node);
 void StopMining();
 

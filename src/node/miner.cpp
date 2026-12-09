@@ -37,6 +37,7 @@
 #include <thread>
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 #include <boost/thread.hpp>
 
@@ -54,7 +55,14 @@ static GlobalMutex g_minter_threads_mutex;
 static MinterThreads m_minter_threads GUARDED_BY(g_minter_threads_mutex);
 
 static std::atomic<bool> g_mining_active{false};
-static std::thread g_mining_thread;
+// Guards g_mining_threads. Leaf lock: while holding it, do not join a thread.
+static GlobalMutex g_mining_threads_mutex;
+static std::vector<std::thread> g_mining_threads GUARDED_BY(g_mining_threads_mutex);
+
+// Every parallel mining thread gets a disjoint range of extra nonces, so two
+// threads assembling the same block template can never build the same
+// coinbase (and therefore the same block hash) and duplicate each other's work.
+static constexpr uint32_t MINER_EXTRA_NONCE_STRIDE{1u << 20};
 
 namespace node {
 
@@ -512,12 +520,14 @@ void BlockAssembler::addPackageTxs(const CTxMemPool& mempool, int& nPackagesSele
     }
 }
 
-void IncrementExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, unsigned int& nExtraNonce)
+void IncrementExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, unsigned int& nExtraNonce, unsigned int n_nonce_base)
 {
     // Update nExtraNonce
-    static uint256 hashPrevBlock;
+    // NOTE: thread_local, because several mining threads call this
+    // concurrently on different block templates.
+    static thread_local uint256 hashPrevBlock;
     if (hashPrevBlock != pblock->hashPrevBlock) {
-        nExtraNonce = 0;
+        nExtraNonce = n_nonce_base;
         hashPrevBlock = pblock->hashPrevBlock;
     }
     ++nExtraNonce;
@@ -750,7 +760,7 @@ void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet)
     m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
 }
 
-bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script)
+bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script, unsigned int n_nonce_base)
 {
     int nHeightEnd = 0;
     int nHeight = 0;
@@ -760,9 +770,10 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
         nHeightEnd = nHeight + nGenerate;
     }
 
-    unsigned int nExtraNonce = 0;
+    unsigned int nExtraNonce = n_nonce_base;
+    int n_submit_failures = 0;
     while (chainstate.m_chain.Height() < nHeightEnd) {
-        if (ShutdownRequested()) return false;
+        if (ShutdownRequested() || !g_mining_active.load(std::memory_order_relaxed)) return false;
 
         const CChainParams& chainparams = params;
         CBlockIndex* pindexPrev;
@@ -788,9 +799,9 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
         }
 
         CBlock* pblock = &pblocktemplate->block;
-        IncrementExtraNonce(pblock, pindexPrev, nExtraNonce);
+        IncrementExtraNonce(pblock, pindexPrev, nExtraNonce, n_nonce_base);
 
-        while (!ShutdownRequested()) {
+        while (!ShutdownRequested() && g_mining_active.load(std::memory_order_relaxed)) {
             pblock->nNonce++;
             if (CheckProofOfWork(pblock->GetHash(), pblock->nBits, params.GetConsensus())) {
                 break;
@@ -809,7 +820,7 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
             }
         }
 
-        if (ShutdownRequested()) return false;
+        if (ShutdownRequested() || !g_mining_active.load(std::memory_order_relaxed)) return false;
 
         // If tip changed, skip submitting this stale block and loop to rebuild
         {
@@ -821,9 +832,18 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
 
         std::shared_ptr<const CBlock> shared_pblock = std::make_shared<const CBlock>(*pblock);
         if (!chainstate.m_chainman.ProcessNewBlock(shared_pblock, true, true, nullptr)) {
-            LogPrintf("GenerateBlocks: ProcessNewBlock failed\n");
-            return false;
+            // Several miners run in parallel, so losing the race to submit a
+            // block is expected: another thread (or the network) got there
+            // first. Rebuild from the new tip rather than shutting down, but
+            // give up if the same failure keeps happening.
+            if (++n_submit_failures >= 10) {
+                LogPrintf("GenerateBlocks: ProcessNewBlock failed repeatedly, giving up\n");
+                return false;
+            }
+            LogPrintf("GenerateBlocks: ProcessNewBlock failed, rebuilding template\n");
+            continue;
         }
+        n_submit_failures = 0;
     }
     return true;
 }
@@ -839,10 +859,14 @@ static std::vector<std::shared_ptr<CWallet>> MintingWallets()
     return wallets;
 }
 
-static void ThreadCPUminer(NodeContext& m_node)
+static void ThreadCPUminer(NodeContext& m_node, uint32_t miner_index)
 {
-    util::ThreadRename("miner");
-    LogPrintf("CPU miner started\n");
+    const std::string name{strprintf("miner-%u", miner_index)};
+    util::ThreadRename(name.c_str());
+    LogPrintf("CPU miner %s started\n", name);
+
+    const uint32_t nonce_base{miner_index * MINER_EXTRA_NONCE_STRIDE};
+    bool logged_no_wallet{false};
 
     while (g_mining_active.load(std::memory_order_relaxed)) {
         // Collect all unlocked wallets. The map is only read inside
@@ -853,10 +877,18 @@ static void ThreadCPUminer(NodeContext& m_node)
         }
 
         if (unlocked_wallets.empty()) {
-            LogPrintf("CPU miner: no unencrypted wallets available, sleeping\n");
-            UninterruptibleSleep(std::chrono::seconds(10));
+            if (!logged_no_wallet) {
+                LogPrintf("CPU miner %s: no unencrypted wallets available, sleeping\n", name);
+                logged_no_wallet = true;
+            }
+            // Sleep in 1s slices so StopMining() does not have to wait out the
+            // whole back-off.
+            for (int i = 0; i < 10 && g_mining_active.load(std::memory_order_relaxed); ++i) {
+                UninterruptibleSleep(std::chrono::seconds(1));
+            }
             continue;
         }
+        logged_no_wallet = false;
 
         // Randomly select one unlocked wallet
         size_t idx = GetRand(unlocked_wallets.size());
@@ -870,31 +902,60 @@ static void ThreadCPUminer(NodeContext& m_node)
 
         auto op_dest = selected_wallet->GetNewDestination(random_type, "miner");
         if (!op_dest) {
-            LogPrintf("CPU miner: failed to get destination from selected wallet\n");
+            LogPrintf("CPU miner %s: failed to get destination from selected wallet\n", name);
             UninterruptibleSleep(std::chrono::seconds(10));
             continue;
         }
         CScript coinbase_script = GetScriptForDestination(*op_dest);
 
-        if (!GenerateBlocks(Params(), m_node.chainman->ActiveChainstate(), m_node.mempool.get(), 1, coinbase_script)) {
+        if (!GenerateBlocks(Params(), m_node.chainman->ActiveChainstate(), m_node.mempool.get(), 1, coinbase_script, nonce_base)) {
             break;
         }
     }
 
-    LogPrintf("CPU miner stopped\n");
+    LogPrintf("CPU miner %s stopped\n", name);
 }
 
 void StartMining(NodeContext& m_node)
 {
+    {
+        LOCK(g_mining_threads_mutex);
+        if (!g_mining_threads.empty()) {
+            LogPrintf("StartMining: mining already running\n");
+            return;
+        }
+    }
+
     g_mining_active.store(true, std::memory_order_relaxed);
-    g_mining_thread = std::thread([&m_node]() { ThreadCPUminer(m_node); });
+
+    unsigned int num_threads{std::thread::hardware_concurrency()};
+    if (num_threads == 0) num_threads = 1;
+
+    std::vector<std::thread> threads;
+    threads.reserve(num_threads);
+    for (uint32_t i = 0; i < num_threads; ++i) {
+        threads.emplace_back([&m_node, i]() { ThreadCPUminer(m_node, i); });
+    }
+
+    {
+        LOCK(g_mining_threads_mutex);
+        g_mining_threads = std::move(threads);
+    }
+    LogPrintf("Started %u mining threads\n", num_threads);
 }
 
 void StopMining()
 {
     g_mining_active.store(false, std::memory_order_relaxed);
-    if (g_mining_thread.joinable()) {
-        g_mining_thread.join();
+
+    std::vector<std::thread> threads;
+    {
+        LOCK(g_mining_threads_mutex);
+        threads.swap(g_mining_threads);
+    }
+    // Join outside the lock: a miner may be in the middle of a block search.
+    for (auto& thread : threads) {
+        if (thread.joinable()) thread.join();
     }
 }
 
