@@ -864,6 +864,67 @@ static std::vector<std::shared_ptr<CWallet>> MintingWallets()
     return wallets;
 }
 
+// Sleep for the given duration, returning whether mining should continue.
+// Uses the network interrupt when available so shutdown is prompt; otherwise
+// falls back to 1s uninterruptible slices.
+static bool MiningSleep(NodeContext& m_node, std::chrono::milliseconds duration)
+{
+    CConnman* connman = m_node.connman.get();
+    if (connman) {
+        connman->interruptNet.sleep_for(duration);
+    } else {
+        const auto deadline{SteadyClock::now() + duration};
+        while (SteadyClock::now() < deadline) {
+            if (!g_mining_active.load(std::memory_order_relaxed)) return false;
+            UninterruptibleSleep(std::chrono::seconds(1));
+        }
+    }
+    return g_mining_active.load(std::memory_order_relaxed);
+}
+
+// Wait until the chain is in a state where mining is worthwhile, applying the
+// same gates PoSMiner() does:
+//  - MiningRequiresPeers() (mainnet/testnet) refuses to mine on an obsolete
+//    chain when nothing is connected. In regtest this is false and we expect
+//    to fly solo.
+//  - GuessVerificationProgress() waits out the initial block sync.
+// Assembling block templates before either holds is pure waste: the tip moves
+// every second, so each template is stale on arrival, and every attempt
+// serializes on cs_main against the block-download path.
+// Returns false if mining was asked to stop while waiting.
+static bool WaitForMintableChain(NodeContext& m_node, const std::string& name)
+{
+    bool logged{false};
+    while (g_mining_active.load(std::memory_order_relaxed)) {
+        CConnman* connman = m_node.connman.get();
+        if (Params().MiningRequiresPeers() &&
+            (connman == nullptr || connman->GetNodeCount(ConnectionDirection::Both) == 0)) {
+            if (!logged) {
+                LogPrintf("CPU miner %s: waiting for network peers before mining\n", name);
+                logged = true;
+            }
+            if (!MiningSleep(m_node, std::chrono::seconds(10))) return false;
+            continue;
+        }
+
+        double progress;
+        {
+            LOCK(cs_main);
+            progress = GuessVerificationProgress(Params().TxData(), m_node.chainman->ActiveChain().Tip());
+        }
+        if (progress < 0.996) {
+            if (!logged) {
+                LogPrintf("CPU miner %s: waiting for initial block sync (progress %f)\n", name, progress);
+                logged = true;
+            }
+            if (!MiningSleep(m_node, std::chrono::seconds(10))) return false;
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
 static void ThreadCPUminer(NodeContext& m_node, uint32_t miner_index)
 {
     const std::string name{strprintf("miner-%u", miner_index)};
@@ -874,6 +935,10 @@ static void ThreadCPUminer(NodeContext& m_node, uint32_t miner_index)
     bool logged_no_wallet{false};
 
     while (g_mining_active.load(std::memory_order_relaxed)) {
+        // Do not assemble block templates until the chain is in a state where
+        // mining them is worthwhile.
+        if (!WaitForMintableChain(m_node, name)) break;
+
         // Collect all unlocked wallets. The map is only read inside
         // MintingWallets(); IsLocked() is called without the map lock held.
         std::vector<std::shared_ptr<CWallet>> unlocked_wallets;
