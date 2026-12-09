@@ -3220,7 +3220,7 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
     {
         uint64_t nCoinAge;
         CCoinsViewCache view(&chainman.ActiveChainstate().CoinsTip());
-        if (!GetCoinAge((const CTransaction)txNew, view, chainman.ActiveChain().Tip(), nCoinAge, txNew.nTime, true))
+        if (!GetCoinAge((const CTransaction)txNew, view, chainman.ActiveChain().Tip(), nCoinAge, txNew.nTime))
             return error("CreateCoinStake : failed to calculate coin age");
 
         CAmount nReward = GetProofOfStakeReward(nCoinAge, txNew.nTime, chainman.ActiveChain().Tip()->nMoneySupply);

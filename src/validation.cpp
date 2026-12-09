@@ -20,7 +20,6 @@
 #include <cuckoocache.h>
 #include <flatfile.h>
 #include <hash.h>
-#include <index/txindex.h>
 #include <kernel/chainparams.h>
 #include <kernel/mempool_entry.h>
 #include <logging.h>
@@ -85,7 +84,6 @@ using node::fReindex;
 using node::ReadBlockFromDisk;
 using node::SnapshotMetadata;
 using node::UndoReadFromDisk;
-using node::fReindex;
 
 /** Maximum kilobytes for transactions to store for processing during reorg */
 static const unsigned int MAX_DISCONNECTED_TX_POOL_SIZE = 20000;
@@ -1005,10 +1003,6 @@ bool MemPoolAccept::SubmitPackage(const ATMPArgs& args, std::vector<Workspace>& 
     // make sure we haven't exceeded max mempool size.
     LimitMempoolSize(m_pool, m_active_chainstate.CoinsTip());
 
-    std::vector<uint256> all_package_wtxids;
-    all_package_wtxids.reserve(workspaces.size());
-    std::transform(workspaces.cbegin(), workspaces.cend(), std::back_inserter(all_package_wtxids),
-                   [](const auto& ws) { return ws.m_ptx->GetWitnessHash(); });
     // Find the wtxids of the transactions that made it into the mempool. Allow partial submission,
     // but don't report success unless they all made it into the mempool.
     for (Workspace& ws : workspaces) {
@@ -1117,15 +1111,10 @@ ppctodo simple check
     // Apply package mempool ancestor/descendant limits. Skip if there is only one transaction,
     // because it's unnecessary. Also, CPFP carve out can increase the limit for individual
     // transactions, but this exemption is not extended to packages in CheckPackageLimits().
-    std::string err_string;
     if (txns.size() > 1 && !PackageMempoolChecks(txns, package_state)) {
         return PackageMempoolAcceptResult(package_state, std::move(results));
     }
 
-    std::vector<uint256> all_package_wtxids;
-    all_package_wtxids.reserve(workspaces.size());
-    std::transform(workspaces.cbegin(), workspaces.cend(), std::back_inserter(all_package_wtxids),
-                   [](const auto& ws) { return ws.m_ptx->GetWitnessHash(); });
     for (Workspace& ws : workspaces) {
         //ws.m_package_feerate = package_feerate;
         if (!PolicyScriptChecks(args, ws)) {
@@ -4845,13 +4834,11 @@ double GuessVerificationProgress(const ChainTxData& data, const CBlockIndex *pin
 
 
 // peercoin: total coin age spent in transaction, in the unit of coin-days.
-// Only those coins meeting minimum age requirement counts. As those
-// transactions not in main chain are not currently indexed so we
-// might not find out about their coin age. Older transactions are
-// guaranteed to be in main chain by sync-checkpoint. This rule is
-// introduced to help nodes establish a consistent view of the coin
-// age (trust score) of competing branches.
-bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, const CBlockIndex* pindexPrev, uint64_t& nCoinAge, unsigned int nTimeTx, bool isTrueCoinAge)
+// Only those coins meeting minimum age requirement counts. Inputs are
+// looked up in the UTXO set, and their block times on the chain that
+// ends in pindexPrev, so that all nodes establish a consistent view of
+// the coin age (trust score) of competing branches.
+bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, const CBlockIndex* pindexPrev, uint64_t& nCoinAge, unsigned int nTimeTx)
 {
     arith_uint256 bnCentSecond = 0;  // coin age in the unit of cent-seconds
     nCoinAge = 0;
@@ -4890,7 +4877,7 @@ bool GetCoinAge(const CTransaction& tx, const CCoinsViewCache &view, const CBloc
         int64_t nValueIn = coin.out.nValue;
         int nEffectiveAge = nTimeTx-(coin.nTime ? coin.nTime : nTimeBlockFrom);
 
-        if (!isTrueCoinAge || IsProtocolV09(nTimeTx))
+        if (IsProtocolV09(nTimeTx))
             nEffectiveAge = std::min(nEffectiveAge, 365 * 24 * 60 * 60);
 
         bnCentSecond += arith_uint256(nValueIn) * nEffectiveAge / CENT;
