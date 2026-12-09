@@ -787,7 +787,12 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
         std::unique_ptr<CBlockTemplate> pblocktemplate;
         try {
             LOCK(cs_main);
-            pblocktemplate = BlockAssembler(chainstate, mempool).CreateNewBlock(coinbase_script);
+            // Skip TestBlockValidity() here: ProcessNewBlock() below re-validates
+            // the block in full, and running it once per mining thread would
+            // serialize every miner on cs_main.
+            BlockAssembler::Options options{ConfiguredOptions()};
+            options.test_block_validity = false;
+            pblocktemplate = BlockAssembler(chainstate, mempool, options).CreateNewBlock(coinbase_script);
         } catch (const std::runtime_error& e) {
             LogPrintf("GenerateBlocks: %s\n", e.what());
             return false;
