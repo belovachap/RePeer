@@ -925,6 +925,39 @@ static bool WaitForMintableChain(NodeContext& m_node, const std::string& name)
     return false;
 }
 
+// Reserve a coinbase address for a mining thread. Called once per thread rather
+// than once per block: GetNewDestination() draws a key from the keypool, so
+// reserving per block churns it proportionally to the number of mining threads.
+// Returns false, leaving coinbase_script untouched, if no unlocked wallet is
+// available yet or the keypool is exhausted; the caller should retry.
+static bool SelectCoinbaseScript(const std::string& name, CScript& coinbase_script)
+{
+    // Collect all unlocked wallets. The map is only read inside
+    // MintingWallets(); IsLocked() is called without the map lock held.
+    std::vector<std::shared_ptr<CWallet>> unlocked_wallets;
+    for (const auto& wallet : MintingWallets()) {
+        if (!wallet->IsLocked()) unlocked_wallets.push_back(wallet);
+    }
+    if (unlocked_wallets.empty()) return false;
+
+    // Randomly select one unlocked wallet
+    const auto& selected_wallet = unlocked_wallets[GetRand(unlocked_wallets.size())];
+
+    // Randomly select an output type
+    static const std::vector<OutputType> output_types = {
+        OutputType::LEGACY, OutputType::BECH32, OutputType::BECH32M
+    };
+    OutputType random_type = output_types[GetRand(output_types.size())];
+
+    auto op_dest = selected_wallet->GetNewDestination(random_type, "miner");
+    if (!op_dest) return false;
+
+    coinbase_script = GetScriptForDestination(*op_dest);
+    LogPrintf("CPU miner %s: mining to %s (wallet %s)\n", name,
+              coinbase_script.GetHex(), selected_wallet->GetName());
+    return true;
+}
+
 static void ThreadCPUminer(NodeContext& m_node, uint32_t miner_index)
 {
     const std::string name{strprintf("miner-%u", miner_index)};
@@ -932,51 +965,31 @@ static void ThreadCPUminer(NodeContext& m_node, uint32_t miner_index)
     LogPrintf("CPU miner %s started\n", name);
 
     const uint32_t nonce_base{miner_index * MINER_EXTRA_NONCE_STRIDE};
-    bool logged_no_wallet{false};
 
-    while (g_mining_active.load(std::memory_order_relaxed)) {
+    // Reserve this thread's coinbase address once, up front, and reuse it for
+    // every block it mines.
+    CScript coinbase_script;
+    bool logged_no_wallet{false};
+    while (g_mining_active.load(std::memory_order_relaxed) && coinbase_script.empty()) {
         // Do not assemble block templates until the chain is in a state where
         // mining them is worthwhile.
         if (!WaitForMintableChain(m_node, name)) break;
 
-        // Collect all unlocked wallets. The map is only read inside
-        // MintingWallets(); IsLocked() is called without the map lock held.
-        std::vector<std::shared_ptr<CWallet>> unlocked_wallets;
-        for (const auto& wallet : MintingWallets()) {
-            if (!wallet->IsLocked()) unlocked_wallets.push_back(wallet);
+        if (SelectCoinbaseScript(name, coinbase_script)) break;
+
+        if (!logged_no_wallet) {
+            LogPrintf("CPU miner %s: no unencrypted wallets available, retrying\n", name);
+            logged_no_wallet = true;
         }
-
-        if (unlocked_wallets.empty()) {
-            if (!logged_no_wallet) {
-                LogPrintf("CPU miner %s: no unencrypted wallets available, sleeping\n", name);
-                logged_no_wallet = true;
-            }
-            // Sleep in 1s slices so StopMining() does not have to wait out the
-            // whole back-off.
-            for (int i = 0; i < 10 && g_mining_active.load(std::memory_order_relaxed); ++i) {
-                UninterruptibleSleep(std::chrono::seconds(1));
-            }
-            continue;
+        // Sleep in 1s slices so StopMining() does not have to wait out the
+        // whole back-off.
+        for (int i = 0; i < 10 && g_mining_active.load(std::memory_order_relaxed); ++i) {
+            UninterruptibleSleep(std::chrono::seconds(1));
         }
-        logged_no_wallet = false;
+    }
 
-        // Randomly select one unlocked wallet
-        size_t idx = GetRand(unlocked_wallets.size());
-        const auto& selected_wallet = unlocked_wallets[idx];
-
-        // Randomly select an output type
-        static const std::vector<OutputType> output_types = {
-            OutputType::LEGACY, OutputType::BECH32, OutputType::BECH32M
-        };
-        OutputType random_type = output_types[GetRand(output_types.size())];
-
-        auto op_dest = selected_wallet->GetNewDestination(random_type, "miner");
-        if (!op_dest) {
-            LogPrintf("CPU miner %s: failed to get destination from selected wallet\n", name);
-            UninterruptibleSleep(std::chrono::seconds(10));
-            continue;
-        }
-        CScript coinbase_script = GetScriptForDestination(*op_dest);
+    while (!coinbase_script.empty() && g_mining_active.load(std::memory_order_relaxed)) {
+        if (!WaitForMintableChain(m_node, name)) break;
 
         if (!GenerateBlocks(Params(), m_node.chainman->ActiveChainstate(), m_node.mempool.get(), 1, coinbase_script, nonce_base)) {
             break;
