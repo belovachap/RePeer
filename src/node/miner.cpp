@@ -954,7 +954,7 @@ static bool SelectCoinbaseScript(const std::string& name, CScript& coinbase_scri
 
     coinbase_script = GetScriptForDestination(*op_dest);
     LogPrintf("CPU miner %s: mining to %s (wallet %s)\n", name,
-              coinbase_script.GetHex(), selected_wallet->GetName());
+              HexStr(coinbase_script), selected_wallet->GetName());
     return true;
 }
 
