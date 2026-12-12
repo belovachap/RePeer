@@ -120,6 +120,7 @@ public:
 
     const ChainTxData& TxData() const { return chainTxData; }
 
+    /**
      * VersionBitsParameters holds activation parameters
      */
     struct VersionBitsParameters {

@@ -729,8 +729,8 @@ bool CheckStakeModifierCheckpoints(int nHeight, unsigned int nStakeModifierCheck
     if (fTestNet && mapStakeModifierTestnetCheckpoints.count(nHeight))
         return nStakeModifierChecksum == mapStakeModifierTestnetCheckpoints[nHeight];
 
-    // The mainnet table applies to mainnet only. Other chains (regtest,
-    // signet) have their own history and no hard checkpoints.
+    // The mainnet table applies to mainnet only. Other chains have their own
+    // history and no hard checkpoints.
     const bool fMainNet = Params().NetworkIDString() == CBaseChainParams::MAIN;
     if (fMainNet && mapStakeModifierCheckpoints.count(nHeight))
         return nStakeModifierChecksum == mapStakeModifierCheckpoints[nHeight];
