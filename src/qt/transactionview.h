@@ -113,7 +113,6 @@ public Q_SLOTS:
     void chooseType(int idx);
     void changedAmount();
     void changedSearch();
-    void exportClicked();
     void closeOpenedDialogs();
     void focusTransaction(const QModelIndex&);
     void focusTransaction(const uint256& txid);

@@ -534,8 +534,6 @@ set(REPEER-QT_SOURCE_FILES
   src/qt/clientmodel.h
   src/qt/createwalletdialog.cpp
   src/qt/createwalletdialog.h
-  src/qt/csvmodelwriter.cpp
-  src/qt/csvmodelwriter.h
   src/qt/editaddressdialog.cpp
   src/qt/editaddressdialog.h
   src/qt/guiutil.cpp

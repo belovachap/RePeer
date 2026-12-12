@@ -2,14 +2,12 @@
 #include <qt/forms/ui_addressbookpage.h>
 
 #include <qt/addresstablemodel.h>
-#include <qt/csvmodelwriter.h>
 #include <qt/editaddressdialog.h>
 #include <qt/guiutil.h>
 #include <qt/platformstyle.h>
 
 #include <QIcon>
 #include <QMenu>
-#include <QMessageBox>
 #include <QSortFilterProxyModel>
 #if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
 #include <QRegularExpression>
@@ -65,12 +63,10 @@ AddressBookPage::AddressBookPage(const PlatformStyle *platformStyle, Mode _mode,
         ui->newAddress->setIcon(QIcon());
         ui->copyAddress->setIcon(QIcon());
         ui->deleteAddress->setIcon(QIcon());
-        ui->exportButton->setIcon(QIcon());
     } else {
         ui->newAddress->setIcon(QIcon(":/icons/add"));
         ui->copyAddress->setIcon(QIcon(":/icons/editcopy"));
         ui->deleteAddress->setIcon(QIcon(":/icons/remove"));
-        ui->exportButton->setIcon(QIcon(":/icons/export"));
     }
 
     switch(mode)
@@ -85,7 +81,6 @@ AddressBookPage::AddressBookPage(const PlatformStyle *platformStyle, Mode _mode,
         ui->tableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
         ui->tableView->setFocus();
         ui->closeButton->setText(tr("C&hoose"));
-        ui->exportButton->hide();
         break;
     case ForEditing:
         switch(tab)
@@ -265,33 +260,6 @@ void AddressBookPage::done(int retval)
     }
 
     QDialog::done(retval);
-}
-
-void AddressBookPage::on_exportButton_clicked()
-{
-    // CSV is currently the only supported format
-    QString filename = GUIUtil::getSaveFileName(this,
-        tr("Export Address List"), QString(),
-        /*: Expanded name of the CSV file format.
-            See: https://en.wikipedia.org/wiki/Comma-separated_values. */
-        tr("Comma separated file") + QLatin1String(" (*.csv)"), nullptr);
-
-    if (filename.isNull())
-        return;
-
-    CSVModelWriter writer(filename);
-
-    // name, column, role
-    writer.setModel(proxyModel);
-    writer.addColumn("Label", AddressTableModel::Label, Qt::EditRole);
-    writer.addColumn("Address", AddressTableModel::Address, Qt::EditRole);
-
-    if(!writer.write()) {
-        QMessageBox::critical(this, tr("Exporting Failed"),
-            /*: An error message. %1 is a stand-in argument for the name
-                of the file we attempted to save to. */
-            tr("There was an error trying to save the address list to %1. Please try again.").arg(filename));
-    }
 }
 
 void AddressBookPage::contextualMenu(const QPoint &point)
