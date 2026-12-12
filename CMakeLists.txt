@@ -159,8 +159,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/serialize.h
   src/shutdown.cpp
   src/shutdown.h
-  src/signet.cpp
-  src/signet.h
   src/span.h
   src/streams.h
   src/sync.h
