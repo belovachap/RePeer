@@ -123,8 +123,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/logging.cpp
   src/logging.h
   src/memusage.h
-  src/merkleblock.cpp
-  src/merkleblock.h
   src/net_permissions.cpp
   src/net_permissions.h
   src/net_processing.cpp
