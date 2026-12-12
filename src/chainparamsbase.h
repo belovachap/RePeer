@@ -22,7 +22,6 @@ public:
     static const std::string MAIN;
     static const std::string TESTNET;
     static const std::string SIGNET;
-    static const std::string REGTEST;
     ///@}
 
     const std::string& DataDir() const { return strDataDir; }

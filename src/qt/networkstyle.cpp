@@ -18,7 +18,6 @@ static const struct {
     {"main", QAPP_APP_NAME_DEFAULT},
     {"test", QAPP_APP_NAME_TESTNET},
     {"signet", QAPP_APP_NAME_SIGNET},
-    {"regtest", QAPP_APP_NAME_REGTEST},
 };
 
 // titleAddText needs to be const char* for tr()

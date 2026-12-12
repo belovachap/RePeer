@@ -11,7 +11,6 @@
 #include <txdb.h>
 #include <consensus/validation.h>
 #include <util/system.h>
-#include <validation.h>
 #include <random.h>
 #include <script/interpreter.h>
 
@@ -119,9 +118,6 @@ bool IsProtocolV05(unsigned int nTimeTx)
 // Test against previous block index! (always available)
 bool IsProtocolV06(const CBlockIndex* pindexPrev)
 {
-  if (Params().NetworkIDString() == CBaseChainParams::REGTEST)
-      return true;
-
   if (pindexPrev->nTime < (Params().NetworkIDString() != CBaseChainParams::MAIN ? nProtocolV06TestSwitchTime : nProtocolV06SwitchTime))
     return false;
 
@@ -164,18 +160,12 @@ bool IsProtocolV10(unsigned int nTime)
 // Whether a given block is subject to new v12 protocol
 bool IsProtocolV12(const CBlockIndex* pindexPrev)
 {
-  if (Params().NetworkIDString() == CBaseChainParams::REGTEST)
-      return true;
-
   return (pindexPrev->nTime >= (Params().NetworkIDString() != CBaseChainParams::MAIN ? nProtocolV12TestSwitchTime : nProtocolV12SwitchTime));
 }
 
 // Whether a given block is subject to new v14 protocol
 bool IsProtocolV14(const CBlockIndex* pindexPrev)
 {
-  if (Params().NetworkIDString() == CBaseChainParams::REGTEST)
-      return true;
-
   if (pindexPrev->nTime < (Params().NetworkIDString() != CBaseChainParams::MAIN ? nProtocolV14TestSwitchTime : nProtocolV14SwitchTime))
       return false;
 
@@ -189,9 +179,6 @@ bool IsProtocolV14(const CBlockIndex* pindexPrev)
 // Whether a given block is subject to new v15 protocol
 bool IsProtocolV15(const CBlockIndex* pindexPrev)
 {
-  if (Params().NetworkIDString() == CBaseChainParams::REGTEST)
-      return true;
-
   if (pindexPrev->nTime < (Params().NetworkIDString() != CBaseChainParams::MAIN ? nProtocolV15TestSwitchTime : nProtocolV15SwitchTime))
       return false;
 
