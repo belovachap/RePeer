@@ -483,20 +483,6 @@ target_link_libraries(repeer-wallet PUBLIC
   sqlite3
 )
 
-# repeerd executable
-
-add_executable(repeerd
-  src/bitcoind.cpp
-  src/init/bitcoind.cpp
-)
-target_include_directories(repeerd PUBLIC
-  ${CMAKE_SOURCE_DIR}/src
-  ${CMAKE_BINARY_DIR}/src
-)
-target_link_libraries(repeerd PUBLIC
-  repeer-core
-)
-
 # repeer-qt executable
 
 set(CMAKE_AUTOMOC ON)
