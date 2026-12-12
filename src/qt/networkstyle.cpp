@@ -17,7 +17,6 @@ static const struct {
 } network_styles[] = {
     {"main", QAPP_APP_NAME_DEFAULT},
     {"test", QAPP_APP_NAME_TESTNET},
-    {"signet", QAPP_APP_NAME_SIGNET},
 };
 
 // titleAddText needs to be const char* for tr()

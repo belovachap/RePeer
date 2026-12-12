@@ -174,7 +174,6 @@ std::list<SectionInfo> ArgsManager::GetUnrecognizedSections() const
 {
     // Section names to be recognized in the config file.
     static const std::set<std::string> available_sections{
-        CBaseChainParams::SIGNET,
         CBaseChainParams::TESTNET,
         CBaseChainParams::MAIN
     };
@@ -900,15 +899,11 @@ std::string ArgsManager::GetChainName() const
         return value.isNull() ? false : value.isBool() ? value.get_bool() : InterpretBool(value.get_str());
     };
 
-    const bool fSigNet  = get_net("-signet");
     const bool fTestNet = get_net("-testnet");
     const bool is_chain_arg_set = IsArgSet("-chain");
 
-    if ((int)is_chain_arg_set + (int)fSigNet + (int)fTestNet > 1) {
-        throw std::runtime_error("Invalid combination of -signet, -testnet and -chain. Can use at most one.");
-    }
-    if (fSigNet) {
-        return CBaseChainParams::SIGNET;
+    if ((int)is_chain_arg_set + (int)fTestNet > 1) {
+        throw std::runtime_error("Invalid combination of -testnet and -chain. Can use at most one.");
     }
     if (fTestNet)
         return CBaseChainParams::TESTNET;
