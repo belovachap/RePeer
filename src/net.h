@@ -7,7 +7,6 @@
 #define BITCOIN_NET_H
 
 #include <chainparams.h>
-#include <common/bloom.h>
 #include <compat/compat.h>
 #include <node/connection_types.h>
 #include <consensus/amount.h>
@@ -514,10 +513,6 @@ public:
     /** Whether we should relay transactions to this peer. This only changes
      * from false to true. It will never change back to false. */
     std::atomic_bool m_relays_txs{false};
-
-    /** Whether this peer has loaded a bloom filter. Used only in inbound
-     *  eviction logic. */
-    std::atomic_bool m_bloom_filter_loaded{false};
 
     /** UNIX epoch time of the last block received from this peer that we had
      * not yet seen (e.g. not already received from another peer), that passed

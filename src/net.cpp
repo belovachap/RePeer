@@ -822,7 +822,6 @@ bool CConnman::AttemptToEvictConnection()
                 .m_last_tx_time = node->m_last_tx_time,
                 .fRelevantServices = node->m_has_all_wanted_services,
                 .m_relay_txs = node->m_relays_txs.load(),
-                .fBloomFilter = node->m_bloom_filter_loaded.load(),
                 .nKeyedNetGroup = node->nKeyedNetGroup,
                 .prefer_evict = node->m_prefer_evict,
                 .m_is_local = node->addr.IsLocal(),
@@ -944,10 +943,7 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
     NodeId id = GetNewNodeId();
     uint64_t nonce = GetDeterministicRandomizer(RANDOMIZER_ID_LOCALHOSTNONCE).Write(id).Finalize();
 
-    ServiceFlags nodeServices = nLocalServices;
-    if (NetPermissions::HasFlag(permission_flags, NetPermissionFlags::BloomFilter)) {
-        nodeServices = static_cast<ServiceFlags>(nodeServices | NODE_BLOOM);
-    }
+    const ServiceFlags nodeServices{nLocalServices};
 
     CNode* pnode = new CNode(id,
                              std::move(sock),
