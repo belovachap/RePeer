@@ -22,4 +22,4 @@ For example, you will find the "v13.47" tag which assumes it is being built agai
 ## Building
 
 RePeer uses libraries that come in the standard Debian apt repositories.
-You can easily install the necessary dependencies and compile the client yourself by following BUILD.md.
+You can easily install the necessary dependencies and compile the client yourself by following [BUILD.md](BUILD.md).
