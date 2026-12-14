@@ -48,6 +48,7 @@ bool AppInitParameterInteraction(const ArgsManager& args, interfaces::Init* init
  * @pre Parameters should be parsed and config file should be read, AppInitParameterInteraction should have been called.
  */
 bool AppInitSanityChecks(const kernel::Context& kernel);
+/**
  * Initialize node and wallet interface pointers. Has no prerequisites or side effects besides allocating memory.
  */
 bool AppInitInterfaces(node::NodeContext& node);
