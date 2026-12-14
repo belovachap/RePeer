@@ -2639,13 +2639,12 @@ bool CWallet::AttachChain(const std::shared_ptr<CWallet>& walletInstance, interf
 
             if (rescan_height != block_height) {
                 // We can't rescan beyond blocks we don't have data for, stop and throw an error.
-                // This might happen if a user uses an old wallet within a pruned node
-                // or if they ran -disablewallet for a longer time, then decided to re-enable
+                // This might happen if a user uses an old wallet on a node that is
+                // still downloading blocks, or if they ran -disablewallet for a longer
+                // time and then decided to re-enable.
                 // Exit early and print an error.
                 // It also may happen if an assumed-valid chain is in use and therefore not
                 // all block data is available.
-                // If a block is pruned after this check, we will load the wallet,
-                // but fail the rescan with a generic error.
 
                 error = strprintf(_(
                         "Error loading wallet. Wallet requires blocks to be downloaded, "

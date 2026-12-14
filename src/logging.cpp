@@ -162,7 +162,6 @@ const CLogCategoryDesc LogCategories[] =
     {BCLog::REINDEX, "reindex"},
     {BCLog::CMPCTBLOCK, "cmpctblock"},
     {BCLog::RAND, "rand"},
-    {BCLog::PRUNE, "prune"},
     {BCLog::PROXY, "proxy"},
     {BCLog::MEMPOOLREJ, "mempoolrej"},
     {BCLog::COINDB, "coindb"},
@@ -243,8 +242,6 @@ std::string LogCategoryToStr(BCLog::LogFlags category)
         return "cmpctblock";
     case BCLog::LogFlags::RAND:
         return "rand";
-    case BCLog::LogFlags::PRUNE:
-        return "prune";
     case BCLog::LogFlags::PROXY:
         return "proxy";
     case BCLog::LogFlags::MEMPOOLREJ:
