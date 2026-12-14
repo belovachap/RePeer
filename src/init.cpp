@@ -611,7 +611,7 @@ bool AppInitBasicSetup(const ArgsManager& args)
     // Reopen debug.log on SIGHUP
     registerSignalHandler(SIGHUP, HandleSIGHUP);
 
-    // Ignore SIGPIPE, otherwise it will bring the daemon down if the client closes unexpectedly
+    // Ignore SIGPIPE, otherwise it will bring the process down if the client closes unexpectedly
     signal(SIGPIPE, SIG_IGN);
 
     std::set_new_handler(new_handler_terminate);
@@ -749,7 +749,7 @@ bool AppInitParameterInteraction(const ArgsManager& args, interfaces::Init* init
         }
     }
 
-    // Also report errors from parsing before daemonization
+    // Also report errors from parsing
     {
         ChainstateManager::Options chainman_opts_dummy{
             .chainparams = chainparams,
