@@ -64,19 +64,8 @@ static const int MAX_SCRIPTCHECK_THREADS = 15;
 static const int DEFAULT_SCRIPTCHECK_THREADS = 0;
 /** Default for -stopatheight */
 static const int DEFAULT_STOPATHEIGHT = 0;
-/** Block files containing a block-height within MIN_BLOCKS_TO_KEEP of ActiveChain().Tip() will not be pruned. */
-static const unsigned int MIN_BLOCKS_TO_KEEP = 288;
 static const signed int DEFAULT_CHECKBLOCKS = 6;
 static constexpr int DEFAULT_CHECKLEVEL{3};
-// Require that user allocate at least 550 MiB for block & undo files (blk???.dat and rev???.dat)
-// At 1MB per block, 288 blocks = 288MB.
-// Add 15% for Undo data = 331MB
-// Add 20% for Orphan block rate = 397MB
-// We want the low water mark after pruning to be at least 397 MB and since we prune in
-// full block file chunks, we need the high water mark which triggers the prune to be
-// one 128MB block file + added 15% undo data = 147MB greater for a total of 545MB
-// Setting the target to >= 550 MiB will make it likely we can respect the target.
-static const uint64_t MIN_DISK_SPACE_FOR_BLOCK_FILES = 550 * 1024 * 1024;
 
 /** Current sync state passed to tip changed callbacks. */
 enum class SynchronizationState {
@@ -622,17 +611,16 @@ public:
      * Update the on-disk chain state.
      * The caches and indexes are flushed depending on the mode we're called with
      * if they're too large, if it's been a while since the last write,
-     * or always and in all cases if we're in prune mode and are deleting files.
+     * or always.
      *
      * If FlushStateMode::NONE is used, then FlushStateToDisk(...) won't do anything
-     * besides checking if we need to prune.
+     * at all.
      *
      * @returns true unless a system error occurred
      */
     bool FlushStateToDisk(
         BlockValidationState& state,
-        FlushStateMode mode,
-        int nManualPruneHeight = 0);
+        FlushStateMode mode);
 
     //! Unconditionally flush all changes to disk.
     void ForceFlushStateToDisk();
@@ -921,7 +909,7 @@ private:
 public:
     using Options = kernel::ChainstateManagerOpts;
 
-    explicit ChainstateManager(Options options, node::BlockManager::Options blockman_options);
+    explicit ChainstateManager(Options options);
 
     const CChainParams& GetParams() const { return m_options.chainparams; }
     const Consensus::Params& GetConsensus() const { return m_options.chainparams.GetConsensus(); }

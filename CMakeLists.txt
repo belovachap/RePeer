@@ -247,7 +247,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/interfaces/node.h
   src/interfaces/wallet.h
 
-  src/kernel/blockmanager_opts.h
   src/kernel/chain.cpp
   src/kernel/chain.h
   src/kernel/chainparams.cpp
@@ -270,8 +269,6 @@ set(REPEER-CORE_SOURCE_FILES
 
   src/logging/timer.h
 
-  src/node/blockmanager_args.cpp
-  src/node/blockmanager_args.h
   src/node/blockstorage.cpp
   src/node/blockstorage.h
   src/node/caches.cpp

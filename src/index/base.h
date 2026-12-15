@@ -69,7 +69,7 @@ private:
     std::thread m_thread_sync;
     CThreadInterrupt m_interrupt;
 
-    /// Read best block locator and check that data needed to sync has not been pruned.
+    /// Read best block locator.
     bool Init();
 
     /// Sync the index with the block index starting from the current best block.
@@ -91,8 +91,6 @@ private:
 
     /// Loop over disconnected blocks and call CustomRewind.
     bool Rewind(const CBlockIndex* current_tip, const CBlockIndex* new_tip);
-
-    virtual bool AllowPrune() const = 0;
 
 protected:
     std::unique_ptr<interfaces::Chain> m_chain;
@@ -122,7 +120,7 @@ protected:
     /// Get the name of the index for display in logs.
     const std::string& GetName() const LIFETIMEBOUND { return m_name; }
 
-    /// Update the internal best block index as well as the prune lock.
+    /// Update the internal best block index.
     void SetBestBlockIndex(const CBlockIndex* block);
 
 public:

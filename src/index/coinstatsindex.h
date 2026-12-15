@@ -39,8 +39,6 @@ private:
 
     bool ReverseBlock(const CBlock& block, const CBlockIndex* pindex);
 
-    bool AllowPrune() const override { return true; }
-
 protected:
     bool CustomInit(const std::optional<interfaces::BlockKey>& block) override;
 

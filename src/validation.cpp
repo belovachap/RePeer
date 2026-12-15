@@ -2271,8 +2271,7 @@ CoinsCacheSizeState Chainstate::GetCoinsCacheSizeState(
 
 bool Chainstate::FlushStateToDisk(
     BlockValidationState &state,
-    FlushStateMode mode,
-    int nManualPruneHeight)
+    FlushStateMode mode)
 {
     LOCK(cs_main);
     assert(this->CanFlushToDisk());
@@ -2473,17 +2472,6 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n",
              Ticks<MillisecondsDouble>(SteadyClock::now() - time_start));
-
-    {
-        // Prune locks that began at or after the tip should be moved backward so they get a chance to reorg
-        const int max_height_first{pindexDelete->nHeight - 1};
-        for (auto& prune_lock : m_blockman.m_prune_locks) {
-            if (prune_lock.second.height_first <= max_height_first) continue;
-
-            prune_lock.second.height_first = max_height_first;
-            LogPrint(BCLog::PRUNE, "%s prune lock moved back to %d\n", prune_lock.first, max_height_first);
-        }
-    }
 
     // Write the chain state to disk, if necessary.
     if (!FlushStateToDisk(state, FlushStateMode::IF_NEEDED)) {
@@ -3810,12 +3798,11 @@ bool Chainstate::AcceptBlock(const std::shared_ptr<const CBlock>& pblock, BlockV
     bool fAlreadyHave = pindex->nStatus & BLOCK_HAVE_DATA;
     bool fHasMoreOrSameWork = (m_chain.Tip() ? pindex->nChainTrust >= m_chain.Tip()->nChainTrust : true);
 
-    // Blocks that are too out-of-order needlessly limit the effectiveness of
-    // pruning, because pruning will not delete block files that contain any
-    // blocks which are too close in height to the tip.  Apply this test
-    // regardless of whether pruning is enabled; it should generally be safe to
-    // not process unrequested blocks.
-    bool fTooFarAhead{pindex->nHeight > m_chain.Height() + int(MIN_BLOCKS_TO_KEEP)};
+    // Blocks that are too far ahead of the tip are not processed unless they
+    // were explicitly requested. This avoids wasting resources on blocks that
+    // are unlikely to end up on the active chain any time soon.
+    static constexpr int MAX_UNREQUESTED_BLOCKS_AHEAD{288};
+    bool fTooFarAhead{pindex->nHeight > m_chain.Height() + MAX_UNREQUESTED_BLOCKS_AHEAD};
 
     // TODO: Decouple this function from the block download logic by removing fRequested
     // This requires some new chain data structure to efficiently look up if a
@@ -4303,8 +4290,6 @@ bool ChainstateManager::LoadBlockIndex()
     if (!fReindex) {
         bool ret = m_blockman.LoadBlockIndexDB(GetConsensus());
         if (!ret) return false;
-
-        //m_blockman.ScanAndUnlinkAlreadyPrunedFiles();
 
         std::vector<CBlockIndex*> vSortedByHeight{m_blockman.GetAllBlockIndices()};
         std::sort(vSortedByHeight.begin(), vSortedByHeight.end(),
@@ -5533,9 +5518,8 @@ static ChainstateManager::Options&& Flatten(ChainstateManager::Options&& opts)
     return std::move(opts);
 }
 
-ChainstateManager::ChainstateManager(Options options, node::BlockManager::Options blockman_options)
-    : m_options{Flatten(std::move(options))},
-      m_blockman{std::move(blockman_options)} {}
+ChainstateManager::ChainstateManager(Options options)
+    : m_options{Flatten(std::move(options))} {}
 
 bool ChainstateManager::DetectSnapshotChainstate(CTxMemPool* mempool)
 {
