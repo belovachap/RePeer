@@ -1,32 +1,36 @@
 # Building RePeer
 
+These are the commands that you need to paste into your Debian terminal to build RePeer.
+
+Start on the top and push enter after each command is pasted into the terminal.
+
 ## Install Dependencies
 
-```bash
-sudo apt install git \
-                 cmake \
-                 ninja-build \
-                 build-essential \
-                 pkg-config \
-                 libssl-dev \
-                 libsqlite3-dev \
-                 libboost-dev \
-                 qt6-base-dev
+```
+sudo apt install git cmake ninja-build build-essential pkg-config libssl-dev libsqlite3-dev libboost-dev qt6-base-dev
 ```
 
 ## Get Code
 
-```bash
+```
 git clone --recurse-submodules https://github.com/belovachap/RePeer.git
+```
+```
 cd RePeer
 ```
 
 ## Build
 
-```bash
+```
 mkdir build
+```
+```
 cd build
+```
+```
 cmake .. -DCMAKE_BUILD_TYPE=Release -G Ninja
+```
+```
 cmake --build . -j$(nproc)
 ```
 
