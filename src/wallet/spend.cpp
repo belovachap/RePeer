@@ -14,7 +14,6 @@
 #include <util/check.h>
 #include <util/fees.h>
 #include <util/moneystr.h>
-#include <util/rbf.h>
 #include <util/translation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/receive.h>
@@ -777,8 +776,6 @@ static void DiscourageFeeSniping(CMutableTransaction& tx, FastRandomContext& rng
         assert(in.nSequence != CTxIn::SEQUENCE_FINAL);
         // May be MAX NONFINAL to disable both BIP68 and BIP125
         if (in.nSequence == CTxIn::MAX_SEQUENCE_NONFINAL) continue;
-        // May be MAX BIP125 to disable BIP68 and enable BIP125
-        if (in.nSequence == MAX_BIP125_RBF_SEQUENCE) continue;
         // The wallet does not support any other sequence-use right now.
         assert(false);
     }
