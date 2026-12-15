@@ -116,6 +116,7 @@ private:
     QAction* overviewAction = nullptr;
     QAction* historyAction = nullptr;
     QAction* mintingAction = nullptr;
+    QAction* miningAction = nullptr;
     QAction* quitAction = nullptr;
     QAction* sendCoinsAction = nullptr;
     QAction* usedSendingAddressesAction = nullptr;
@@ -124,8 +125,7 @@ private:
     QAction* encryptWalletAction = nullptr;
     QAction* backupWalletAction = nullptr;
     QAction* changePassphraseAction = nullptr;
-    QAction* decryptForMintingAction = nullptr;
-    QAction* decryptCompletelyAction = nullptr;
+    QAction* decryptWalletAction = nullptr;
     QAction* openAction = nullptr;
     QAction* m_create_wallet_action{nullptr};
     QAction* m_open_wallet_action{nullptr};
@@ -228,6 +228,8 @@ public Q_SLOTS:
     void gotoHistoryPage();
     /** Switch to minting page */
     void gotoMintingPage();
+    /** Switch to mining page */
+    void gotoMiningPage();
     /** Switch to receive coins page */
     void gotoReceiveCoinsPage();
     /** Switch to send coins page */

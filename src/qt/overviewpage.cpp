@@ -57,14 +57,8 @@ public:
 
         QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
         QString label = index.data(TransactionTableModel::LabelRole).toString();
-        QString address = index.data(TransactionTableModel::AddressRole).toString();
-        if (address.length() > 17) {
-            address = address.left(11) + "..." + address.right(6);
-        }
-        QString txhash = index.data(TransactionTableModel::TxHashRole).toString();
-        if (txhash.length() > 12) {
-            txhash = txhash.left(6) + "..." + txhash.right(6);
-        }
+        const QString address = GUIUtil::TruncateAddress(index.data(TransactionTableModel::AddressRole).toString());
+        const QString txhash = GUIUtil::TruncateTransactionID(index.data(TransactionTableModel::TxHashRole).toString());
         qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
         bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
         QColor foreground = QColor(0x4b, 0x4b, 0x4b);

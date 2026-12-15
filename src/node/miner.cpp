@@ -5,6 +5,7 @@
 
 #include <node/miner.h>
 
+#include <arith_uint256.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <coins.h>
@@ -19,7 +20,6 @@
 #include <timedata.h>
 #include <util/moneystr.h>
 #include <util/system.h>
-#include <util/threadnames.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <kernel.h>
@@ -34,11 +34,12 @@
 #include <wallet/wallet.h>
 
 #include <atomic>
-#include <thread>
+#include <chrono>
 #include <algorithm>
+#include <iostream>
+#include <thread>
 #include <utility>
-
-#include <boost/thread.hpp>
+#include <vector>
 
 using wallet::CWallet;
 using wallet::COutput;
@@ -47,34 +48,8 @@ using wallet::ReserveDestination;
 
 int64_t nLastCoinStakeSearchInterval = 0;
 
-using MinterThreads = std::map<std::string, std::pair<std::shared_ptr<CWallet>, std::thread>>;
-// Guards m_minter_threads. Leaf lock: while holding it, do not join a thread
-// and do not call into wallet or validation code.
-static GlobalMutex g_minter_threads_mutex;
-static MinterThreads m_minter_threads GUARDED_BY(g_minter_threads_mutex);
-
-static std::atomic<bool> g_mining_active{false};
-static std::thread g_mining_thread;
-
 namespace node {
 
-// peercoin: sign block
-bool SignBlock(CBlock& block, const CWallet& keystore)
-{
-    std::vector<std::vector<unsigned char>> vSolutions;
-    const CTxOut& txout = block.IsProofOfStake()? block.vtx[1]->vout[1] : block.vtx[0]->vout[0];
-
-    if (Solver(txout.scriptPubKey, vSolutions) != TxoutType::PUBKEY)
-        return false;
-
-    // Sign
-    CPubKey pubKey(vSolutions[0]);
-    PKHash pkhash(pubKey);
-    SigningResult res = keystore.SignBlockHash(block.GetHash(), pkhash, block.vchBlockSig);
-    if (res == SigningResult::OK)
-        return true;
-    return false;
-}
 int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
 {
     int64_t nOldTime = pblock->nTime;
@@ -149,7 +124,7 @@ void BlockAssembler::resetBlock()
 }
 
 // peercoin: if pwallet != NULL it will attempt to create coinstake
-std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn, CWallet* pwallet, bool* pfPoSCancel, NodeContext* m_node, CTxDestination destination)
+std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn, CWallet* pwallet, bool* pfPoSCancel, NodeContext* m_node, CTxDestination destination, const CMutableTransaction* preset_coinstake)
 {
     const auto time_start{SteadyClock::now()};
 
@@ -176,7 +151,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     coinbaseTx.vout.resize(1);
     coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
 
-    if (pwallet == nullptr) {
+    if (pwallet == nullptr && preset_coinstake == nullptr) {
         pblock->nBits = GetNextTargetRequired(pindexPrev, false, chainparams.GetConsensus());
         coinbaseTx.vout[0].nValue = GetProofOfWorkReward(pblock->nBits, pblock->nTime);
     }
@@ -189,30 +164,57 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     // peercoin: if coinstake available add coinstake tx
     static int64_t nLastCoinStakeSearchTime = pblock->nTime;  // only initialized at startup
 
-    if (pwallet)  // attemp to find a coinstake
+    if (pwallet || preset_coinstake)  // attemp to find a coinstake
     {
         *pfPoSCancel = true;
         pblock->nBits = GetNextTargetRequired(pindexPrev, true, chainparams.GetConsensus());
         CMutableTransaction txCoinStake;
-        int64_t nSearchTime = txCoinStake.nTime; // search to current time
-        if (nSearchTime > nLastCoinStakeSearchTime)
-        {
-            if (pwallet->CreateCoinStake(*m_node->chainman, pwallet, pblock->nBits, nSearchTime-nLastCoinStakeSearchTime, txCoinStake, destination))
+        bool have_coinstake{false};
+
+        if (preset_coinstake) {
+            // The caller has already found the kernel, so use its coinstake
+            // rather than searching for one a second time.
+            txCoinStake = *preset_coinstake;
+            have_coinstake = true;
+        } else {
+            int64_t nSearchTime = txCoinStake.nTime; // search to current time
+            if (nSearchTime > nLastCoinStakeSearchTime)
             {
-                if (txCoinStake.nTime >= std::max(pindexPrev->GetMedianTimePast()+1, pindexPrev->GetBlockTime() - (IsProtocolV09(pindexPrev->GetBlockTime()) ? MAX_FUTURE_BLOCK_TIME : MAX_FUTURE_BLOCK_TIME_PREV9)))
-                {   // make sure coinstake would meet timestamp protocol
-                    // as it would be the same as the block timestamp
-                    coinbaseTx.vout[0].SetEmpty();
-                    coinbaseTx.nTime = txCoinStake.nTime;
-                    pblock->vtx.push_back(MakeTransactionRef(CTransaction(txCoinStake)));
-                    *pfPoSCancel = false;
-                }
+                have_coinstake = pwallet->CreateCoinStake(*m_node->chainman, pwallet, pblock->nBits, txCoinStake, destination);
+                nLastCoinStakeSearchInterval = nSearchTime - nLastCoinStakeSearchTime;
+                nLastCoinStakeSearchTime = nSearchTime;
             }
-            nLastCoinStakeSearchInterval = nSearchTime - nLastCoinStakeSearchTime;
-            nLastCoinStakeSearchTime = nSearchTime;
         }
-        if (*pfPoSCancel)
+
+        const int64_t earliest_coinstake_time{std::max(
+            pindexPrev->GetMedianTimePast() + 1,
+            pindexPrev->GetBlockTime() - (IsProtocolV09(pindexPrev->GetBlockTime()) ? MAX_FUTURE_BLOCK_TIME : MAX_FUTURE_BLOCK_TIME_PREV9))};
+
+        std::cout << "[mint] CreateNewBlock: tip=" << pindexPrev->GetBlockHash().ToString()
+                  << " height=" << pindexPrev->nHeight
+                  << " time=" << pindexPrev->GetBlockTime()
+                  << " mtp=" << pindexPrev->GetMedianTimePast()
+                  << " earliest coinstake time=" << earliest_coinstake_time
+                  << " have_coinstake=" << have_coinstake
+                  << " preset_coinstake=" << (preset_coinstake != nullptr)
+                  << " coinstake=" << txCoinStake.GetHash().ToString()
+                  << " coinstake.nTime=" << txCoinStake.nTime
+                  << std::endl;
+
+        if (have_coinstake && txCoinStake.nTime >= earliest_coinstake_time)
+        {   // make sure coinstake would meet timestamp protocol
+            // as it would be the same as the block timestamp
+            coinbaseTx.vout[0].SetEmpty();
+            coinbaseTx.nTime = txCoinStake.nTime;
+            pblock->vtx.push_back(MakeTransactionRef(CTransaction(txCoinStake)));
+            *pfPoSCancel = false;
+        }
+
+        if (*pfPoSCancel) {
+            std::cout << "[mint] CreateNewBlock: giving up, no coinstake that a block could carry"
+                      << std::endl;
             return nullptr; // peercoin: there is no point to continue if we failed to create coinstake
+        }
         pblock->nFlags = CBlockIndex::BLOCK_PROOF_OF_STAKE;
     }
 
@@ -242,7 +244,26 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     pblocktemplate->vchCoinbaseCommitment = m_chainstate.m_chainman.GenerateCoinbaseCommitment(*pblock, pindexPrev);
     pblocktemplate->vTxFees[0] = -nFees;
 
+    // The merkle root commits to every transaction in the block, including the
+    // coinbase, whose witness commitment has only just been appended to it. It
+    // therefore has to be computed here, once the coinbase is final.
+    //
+    // It cannot be left to the caller. IncrementExtraNonce() and SetExtraNonce()
+    // recompute it after they change the coinbase script signature, which is why
+    // the proof-of-work paths never noticed that it was missing, but a block that
+    // is assembled around an already found coinstake is submitted as it is, and
+    // would otherwise be rejected with "bad-txnmrklroot". TestBlockValidity()
+    // below does not catch that, because it is asked not to check the merkle
+    // root.
+    pblock->hashMerkleRoot = BlockMerkleRoot(*pblock);
+
     LogPrintf("CreateNewBlock(): block weight: %u txs: %u fees: %ld sigops %d\n", GetBlockWeight(*pblock), nBlockTx, nFees, nBlockSigOpsCost);
+
+    std::cout << "[mint] CreateNewBlock: assembled block, weight=" << GetBlockWeight(*pblock)
+              << " txs=" << pblock->vtx.size()
+              << " nBits=" << strprintf("%08x", pblock->nBits)
+              << " pos=" << pblock->IsProofOfStake()
+              << std::endl;
 
     // Fill in header
     pblock->hashPrevBlock  = pindexPrev->GetBlockHash();
@@ -551,205 +572,6 @@ static bool ProcessBlockFound(const CBlock* pblock, const CChainParams& chainpar
     return true;
 }
 
-void PoSMiner(NodeContext& m_node, CWallet* pwallet)
-{
-    CConnman* connman = m_node.connman.get();
-
-    LogPrintf("CPUMiner started for proof-of-stake (wallet: %s)\n", pwallet->GetName());
-    util::ThreadRename(("peercoin-stake-minter-" + pwallet->GetName()).c_str());
-
-    unsigned int nExtraNonce = 0;
-
-    CTxDestination dest;
-    // Compute timeout for pos as sqrt(numUTXO)
-    unsigned int pos_timio;
-    {
-        LOCK2(pwallet->cs_wallet, cs_main);
-        const std::string label = "mintkey";
-        pwallet->ForEachAddrBookEntry([&](const CTxDestination& _dest, const std::string& _label, bool _is_change, const std::optional<wallet::AddressPurpose>& _purpose) {
-            if (_is_change) return;
-            if (_label == label)
-                dest = _dest;
-        });
-
-        if (std::get_if<CNoDestination>(&dest)) {
-            // create mintkey address
-            auto op_dest = pwallet->GetNewDestination(OutputType::LEGACY, label);
-            if (!op_dest)
-                throw std::runtime_error("Error: Keypool ran out, please call keypoolrefill first.");
-            dest = *op_dest;
-        }
-
-        wallet::CoinsResult availableCoins;
-        CCoinControl coincontrol;
-        availableCoins = AvailableCoins(*pwallet, &coincontrol);
-        pos_timio = 500 + 30 * sqrt(availableCoins.Size());
-        LogPrintf("Set proof-of-stake timeout: %ums for %u UTXOs (wallet: %s)\n", pos_timio, availableCoins.Size(), pwallet->GetName());
-    }
-
-    try {
-        while (!pwallet->m_should_stop_minting) {
-            while (pwallet->IsLocked()) {
-                if (pwallet->m_should_stop_minting) return;
-                if (!connman->interruptNet.sleep_for(std::chrono::seconds(3)))
-                    return;
-            }
-
-            if (Params().MiningRequiresPeers()) {
-                // Busy-wait for the network to come online so we don't waste time mining
-                // on an obsolete chain. In regtest mode we expect to fly solo.
-                while(connman == nullptr || connman->GetNodeCount(ConnectionDirection::Both) == 0 || m_node.chainman->ActiveChainstate().IsInitialBlockDownload()) {
-                    if (pwallet->m_should_stop_minting) return;
-                    while(connman == nullptr) {UninterruptibleSleep(1s);}
-                    if (!connman->interruptNet.sleep_for(std::chrono::seconds(10)))
-                        return;
-                    }
-            }
-            CBlockIndex* pindexPrev;
-            // Wait until the chain is nearly synced. Take cs_main only to read
-            // the tip: holding it across the sleep stalls validation, so the
-            // tip could never advance and the wait would never end.
-            while (true) {
-                double progress;
-                {
-                    LOCK(cs_main);
-                    pindexPrev = m_node.chainman->ActiveChain().Tip();
-                    progress = GuessVerificationProgress(Params().TxData(), pindexPrev);
-                }
-                if (progress >= 0.996) break;
-                if (pwallet->m_should_stop_minting) return;
-                LogPrintf("Minter thread sleeps while sync at %f\n", progress);
-                if (!connman->interruptNet.sleep_for(std::chrono::seconds(10)))
-                    return;
-            }
-
-            //
-            // Create new block
-            //
-            bool fPoSCancel = false;
-            CBlock *pblock;
-            std::unique_ptr<CBlockTemplate> pblocktemplate;
-
-            {
-                LOCK2(pwallet->cs_wallet, cs_main);
-                try {
-                    pblocktemplate = BlockAssembler(m_node.chainman->ActiveChainstate(), m_node.mempool.get()).CreateNewBlock(GetScriptForDestination(dest), pwallet, &fPoSCancel, &m_node, dest);
-                }
-                catch (const std::runtime_error &e)
-                {
-                    LogPrintf("PeercoinMiner runtime error: %s\n", e.what());
-                    continue;
-                }
-            }
-
-            if (!pblocktemplate.get())
-            {
-                if (fPoSCancel == true)
-                {
-                    if (!connman->interruptNet.sleep_for(std::chrono::milliseconds(pos_timio)))
-                        return;
-                    continue;
-                }
-                LogPrintf("Error in PeercoinMiner: Keypool ran out, please call keypoolrefill before restarting the mining thread\n");
-                if (!connman->interruptNet.sleep_for(std::chrono::seconds(10)))
-                   return;
-
-                return;
-            }
-            pblock = &pblocktemplate->block;
-            IncrementExtraNonce(pblock, pindexPrev, nExtraNonce);
-
-            // peercoin: if proof-of-stake block found then process block
-            if (pblock->IsProofOfStake())
-            {
-                {
-                    LOCK2(pwallet->cs_wallet, cs_main);
-                    if (!SignBlock(*pblock, *pwallet))
-                    {
-                        LogPrintf("PoSMiner(): failed to sign PoS block\n");
-                        continue;
-                    }
-                }
-                LogPrintf("CPUMiner : proof-of-stake block found %s\n", pblock->GetHash().ToString());
-                try {
-                    ProcessBlockFound(pblock, Params(), m_node);
-                    }
-                catch (const std::runtime_error &e)
-                {
-                    LogPrintf("PeercoinMiner runtime error: %s\n", e.what());
-                    continue;
-                }
-                // Rest for ~3 minutes after successful block to preserve close quick
-                if (!connman->interruptNet.sleep_for(std::chrono::seconds(60 + GetRand(4))))
-                    return;
-            }
-            if (!connman->interruptNet.sleep_for(std::chrono::milliseconds(pos_timio)))
-                return;
-
-            continue;
-        }
-    }
-    catch (::boost::thread_interrupted)
-    {
-        LogPrintf("PeercoinMiner terminated\n");
-        return;
-    }
-    catch (const std::runtime_error &e)
-    {
-        LogPrintf("PeercoinMiner runtime error: %s\n", e.what());
-        return;
-    }
-}
-
-// peercoin: stake minter thread
-void static ThreadStakeMinter(NodeContext& m_node, CWallet* pwallet)
-{
-    LogPrintf("ThreadStakeMinter started for wallet: %s\n", pwallet->GetName());
-    while(true) {
-        try
-        {
-            PoSMiner(m_node, pwallet);
-            break;
-        }
-        catch (std::exception& e) {
-            PrintExceptionContinue(&e, "ThreadStakeMinter()");
-        } catch (...) {
-            PrintExceptionContinue(NULL, "ThreadStakeMinter()");
-        }
-        // PoSMiner threw. Back off for 10 seconds before retrying so a
-        // persistent failure cannot spin, and stop retrying once this minter
-        // has been asked to stop or Interrupt() has been called:
-        // StopMintStake() and StopAllMintStakes() join this thread and would
-        // otherwise never return. Sleep in 1s slices so a per-wallet stop
-        // does not have to wait out the whole back-off.
-        bool stop{false};
-        for (int i = 0; i < 10 && !stop; ++i) {
-            CConnman* connman = m_node.connman.get();
-            stop = pwallet->m_should_stop_minting || !connman ||
-                   !connman->interruptNet.sleep_for(std::chrono::seconds(1));
-        }
-        if (stop) break;
-    }
-    LogPrintf("ThreadStakeMinter exiting\n");
-}
-
-void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet)
-{
-    const std::string name = wallet->GetName();
-    LOCK(g_minter_threads_mutex);
-    if (m_minter_threads.count(name)) {
-        // Assigning over a running std::thread would call std::terminate.
-        LogPrintf("StartMintStake: minter already running for wallet %s\n", name);
-        return;
-    }
-    auto thread = std::thread([&m_node, wallet]() {
-        util::TraceThread("minter", [&m_node, wallet]() {
-            ThreadStakeMinter(m_node, wallet.get());
-        });
-    });
-    m_minter_threads.emplace(name, std::make_pair(wallet, std::move(thread)));
-}
-
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script)
 {
     int nHeightEnd = 0;
@@ -828,110 +650,314 @@ bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPo
     return true;
 }
 
-// Snapshot of the wallets that currently have a minter thread.
-static std::vector<std::shared_ptr<CWallet>> MintingWallets()
+//! Number of leading zero bits in a 256-bit hash.
+static uint32_t HashLeadingZeroBits(const uint256& hash)
 {
-    std::vector<std::shared_ptr<CWallet>> wallets;
-    LOCK(g_minter_threads_mutex);
-    for (const auto& [name, entry] : m_minter_threads) {
-        wallets.push_back(entry.first);
-    }
-    return wallets;
+    // arith_uint256::bits() returns the number of bits required to represent
+    // the value, so the number of leading zero bits is whatever is left over.
+    return static_cast<uint32_t>(256 - UintToArith256(hash).bits());
 }
 
-static void ThreadCPUminer(NodeContext& m_node)
+//! Number of leading zero bits in the proof-of-work target encoded in nBits.
+static uint32_t CompactTargetLeadingZeroBits(uint32_t nBits)
 {
-    util::ThreadRename("miner");
-    LogPrintf("CPU miner started\n");
+    const uint32_t exponent{(nBits >> 24) & 0xff};
+    const uint32_t mantissa{nBits & 0x00ffffff};
+    if (mantissa == 0) return 0;
 
-    while (g_mining_active.load(std::memory_order_relaxed)) {
-        // Collect all unlocked wallets. The map is only read inside
-        // MintingWallets(); IsLocked() is called without the map lock held.
-        std::vector<std::shared_ptr<CWallet>> unlocked_wallets;
-        for (const auto& wallet : MintingWallets()) {
-            if (!wallet->IsLocked()) unlocked_wallets.push_back(wallet);
+    uint32_t mantissa_bits{0};
+    for (uint32_t remaining{mantissa}; remaining != 0; remaining >>= 1) ++mantissa_bits;
+
+    // The target is mantissa * 2^(8 * (exponent - 3)), so its bit length is the
+    // bit length of the mantissa plus eight bits per unit of exponent.
+    const int32_t shift{static_cast<int32_t>(exponent) - 3};
+    if (shift <= 0) return 0;
+    const int32_t leading_zero_bits{256 - static_cast<int32_t>(mantissa_bits) - 8 * shift};
+    return leading_zero_bits > 0 ? static_cast<uint32_t>(leading_zero_bits) : 0;
+}
+
+//! Convert a compact difficulty target (nBits) into a floating point
+//! difficulty, using the same formula that the wallet uses to report the
+//! difficulty of a block, so that the numbers shown in the GUI are consistent
+//! with the rest of the client.
+static double CompactToDifficulty(uint32_t nBits)
+{
+    const uint32_t mantissa{nBits & 0x00ffffff};
+    if (mantissa == 0) return 0;
+
+    int32_t exponent{static_cast<int32_t>((nBits >> 24) & 0xff)};
+    double difficulty{static_cast<double>(0x0000ffff) / static_cast<double>(mantissa)};
+    while (exponent < 29) {
+        difficulty *= 256.0;
+        ++exponent;
+    }
+    while (exponent > 29) {
+        difficulty /= 256.0;
+        --exponent;
+    }
+    return difficulty;
+}
+
+//! Set the extra nonce in the coinbase of a freshly assembled block template,
+//! and recompute its merkle root.
+//!
+//! Unlike IncrementExtraNonce(), this keeps no state between calls, so that it
+//! can be used by several threads at once, each of which searches a block that
+//! carries its own extra nonce.
+static void SetExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, uint32_t nExtraNonce)
+{
+    // CBlockIndex::nHeight is an int, so assign rather than brace-initialize
+    // the unsigned height, which would be a narrowing conversion.
+    unsigned int nHeight = pindexPrev->nHeight + 1;
+    CMutableTransaction txCoinbase{*pblock->vtx[0]};
+    txCoinbase.vin[0].scriptSig = CScript() << nHeight << CScriptNum(nExtraNonce);
+    assert(txCoinbase.vin[0].scriptSig.size() <= 100);
+
+    pblock->vtx[0] = MakeTransactionRef(std::move(txCoinbase));
+    pblock->hashMerkleRoot = BlockMerkleRoot(*pblock);
+}
+
+//! The statistics of a single hashing thread, together with the number of
+//! hashes that have already been merged into the shared statistics.
+struct MiningThreadStats {
+    MiningStats stats;
+    uint64_t published_attempts{0};
+};
+
+//! Run a single proof-of-work search for at most the given duration.
+//!
+//! The block that is searched carries the given extra nonce, so that several
+//! threads search blocks that differ from one another rather than computing the
+//! very same hashes over and over.
+//!
+//! @param[in] shared_stats  The statistics shared between all threads.
+//! @param[in] shared_lock   Guards the shared statistics.
+//! @param[in] thread_stats  The statistics of this thread, merged into the
+//!                          shared ones while the search runs. They are only
+//!                          ever touched by this thread.
+//! @param[in] nExtraNonce   The extra nonce that this thread's block carries.
+//! @param[in] mined         Set once any thread has mined a block, so that the
+//!                          other threads can stop searching.
+static bool MineBlockForDurationSingle(ChainstateManager& chainman, std::chrono::milliseconds duration,
+                                       const CScript& coinbase_script, MiningStats* shared_stats,
+                                       Mutex* shared_lock, MiningThreadStats& thread_stats,
+                                       uint32_t nExtraNonce, const std::atomic<bool>& mined)
+{
+    const CChainParams& params{chainman.GetParams()};
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+    CTxMemPool* mempool{chainstate.GetMempool()};
+
+    // Throttle progress notifications so that a listener (e.g. the GUI) is not
+    // flooded with updates while the hashes are being computed.
+    constexpr std::chrono::milliseconds PROGRESS_INTERVAL{100};
+    auto progress_last{SteadyClock::now()};
+    std::function<void(const MiningStats&)> progress_callback;
+    if (shared_stats) progress_callback = shared_stats->progress_callback;
+
+    // Merge the statistics of this thread into the shared ones, and notify the
+    // listener of the combined result. The shared statistics are only ever
+    // touched while the lock is held, and this thread's own statistics are only
+    // ever touched by this thread, so no further synchronization is needed.
+    auto notify_progress = [&](bool force = false) {
+        if (!shared_stats || !progress_callback) return;
+        const auto now{SteadyClock::now()};
+        if (!force && now - progress_last < PROGRESS_INTERVAL) return;
+        progress_last = now;
+
+        MiningStats snapshot;
+        {
+            LOCK(*shared_lock);
+            shared_stats->attempts += thread_stats.stats.attempts - thread_stats.published_attempts;
+            thread_stats.published_attempts = thread_stats.stats.attempts;
+            shared_stats->best_leading_zero_bits = std::max(shared_stats->best_leading_zero_bits, thread_stats.stats.best_leading_zero_bits);
+            shared_stats->target_leading_zero_bits = std::max(shared_stats->target_leading_zero_bits, thread_stats.stats.target_leading_zero_bits);
+            shared_stats->target_difficulty = std::max(shared_stats->target_difficulty, thread_stats.stats.target_difficulty);
+
+            snapshot.attempts = shared_stats->attempts;
+            snapshot.best_leading_zero_bits = shared_stats->best_leading_zero_bits;
+            snapshot.target_leading_zero_bits = shared_stats->target_leading_zero_bits;
+            snapshot.target_difficulty = shared_stats->target_difficulty;
+        }
+        progress_callback(snapshot);
+    };
+
+    const auto deadline{SteadyClock::now() + duration};
+
+    // The deadline is checked here as well as in the inner loop below: once the
+    // budget has been spent, the inner loop would not run at all, and without
+    // this check the outer loop would rebuild block templates forever.
+    while (!ShutdownRequested() && !mined.load() && SteadyClock::now() < deadline) {
+        CBlockIndex* pindexPrev;
+        uint256 prev_tip_hash;
+        {
+            LOCK(cs_main);
+            pindexPrev = chainstate.m_chain.Tip();
+            if (!pindexPrev) return false;
+            prev_tip_hash = pindexPrev->GetBlockHash();
         }
 
-        if (unlocked_wallets.empty()) {
-            LogPrintf("CPU miner: no unencrypted wallets available, sleeping\n");
-            UninterruptibleSleep(std::chrono::seconds(10));
-            continue;
+        std::unique_ptr<CBlockTemplate> pblocktemplate;
+        try {
+            LOCK(cs_main);
+            pblocktemplate = BlockAssembler(chainstate, mempool).CreateNewBlock(coinbase_script);
+        } catch (const std::runtime_error& e) {
+            LogPrintf("MineBlockForDuration: %s\n", e.what());
+            return false;
+        }
+        if (!pblocktemplate) return false;
+
+        CBlock* pblock = &pblocktemplate->block;
+        SetExtraNonce(pblock, pindexPrev, nExtraNonce);
+
+        {
+            LOCK(*shared_lock);
+            thread_stats.stats.target_leading_zero_bits = CompactTargetLeadingZeroBits(pblock->nBits);
+            thread_stats.stats.target_difficulty = CompactToDifficulty(pblock->nBits);
+        }
+        notify_progress();
+
+        // Check the chain tip only every so often, as taking cs_main on every
+        // hash would dominate the cost of hashing.
+        // hash would dominate the cost of mining.
+        constexpr uint32_t TIP_CHECK_INTERVAL{4096};
+        uint32_t hashes_since_tip_check{0};
+
+        while (!ShutdownRequested() && !mined.load() && SteadyClock::now() < deadline) {
+            ++pblock->nNonce;
+            ++thread_stats.stats.attempts;
+
+            const uint256 hash{pblock->GetHash()};
+            const uint32_t leading_zero_bits{HashLeadingZeroBits(hash)};
+            if (leading_zero_bits > thread_stats.stats.best_leading_zero_bits) {
+                thread_stats.stats.best_leading_zero_bits = leading_zero_bits;
+            }
+            notify_progress();
+
+            if (CheckProofOfWork(hash, pblock->nBits, params.GetConsensus())) {
+                // The hash meets the target, so it is by definition the best
+                // result of this search. Record it, and push the final
+                // statistics to the listener before the block is processed and
+                // broadcast, so that a listener shows the completed search
+                // rather than the last notification that was throttled away.
+                {
+                    LOCK(*shared_lock);
+                    thread_stats.stats.best_leading_zero_bits = std::max(thread_stats.stats.best_leading_zero_bits, leading_zero_bits);
+                    thread_stats.stats.target_leading_zero_bits = CompactTargetLeadingZeroBits(pblock->nBits);
+                    thread_stats.stats.target_difficulty = CompactToDifficulty(pblock->nBits);
+                }
+                notify_progress(/*force=*/true);
+
+                const std::shared_ptr<const CBlock> mined_block{std::make_shared<const CBlock>(*pblock)};
+                if (!chainman.ProcessNewBlock(mined_block, /*force_processing=*/true, /*min_pow_checked=*/true, nullptr)) {
+                    LogPrintf("MineBlockForDuration: ProcessNewBlock failed\n");
+                    return false;
+                }
+                return true;
+            }
+
+            if (++hashes_since_tip_check >= TIP_CHECK_INTERVAL) {
+                hashes_since_tip_check = 0;
+                LOCK(cs_main);
+                if (chainstate.m_chain.Tip()->GetBlockHash() != prev_tip_hash) break;
+            }
         }
 
-        // Randomly select one unlocked wallet
-        size_t idx = GetRand(unlocked_wallets.size());
-        const auto& selected_wallet = unlocked_wallets[idx];
-
-        // Randomly select an output type
-        static const std::vector<OutputType> output_types = {
-            OutputType::LEGACY, OutputType::BECH32, OutputType::BECH32M
-        };
-        OutputType random_type = output_types[GetRand(output_types.size())];
-
-        auto op_dest = selected_wallet->GetNewDestination(random_type, "miner");
-        if (!op_dest) {
-            LogPrintf("CPU miner: failed to get destination from selected wallet\n");
-            UninterruptibleSleep(std::chrono::seconds(10));
-            continue;
-        }
-        CScript coinbase_script = GetScriptForDestination(*op_dest);
-
-        if (!GenerateBlocks(Params(), m_node.chainman->ActiveChainstate(), m_node.mempool.get(), 1, coinbase_script)) {
-            break;
-        }
+        // Either the nonce space was exhausted or the chain tip moved on. In
+        // both cases the template is stale, so rebuild it from the new tip.
     }
 
-    LogPrintf("CPU miner stopped\n");
+    return false;
 }
 
-void StartMining(NodeContext& m_node)
+bool MineBlockForDuration(ChainstateManager& chainman, std::chrono::milliseconds duration,
+                          const CScript& coinbase_script, MiningStats* stats,
+                          unsigned int num_threads)
 {
-    g_mining_active.store(true, std::memory_order_relaxed);
-    g_mining_thread = std::thread([&m_node]() { ThreadCPUminer(m_node); });
-}
+    num_threads = std::max(1U, num_threads);
 
-void StopMining()
-{
-    g_mining_active.store(false, std::memory_order_relaxed);
-    if (g_mining_thread.joinable()) {
-        g_mining_thread.join();
-    }
-}
+    Mutex stats_lock;
+    std::vector<MiningThreadStats> thread_stats(num_threads);
+    std::atomic<bool> mined{false};
 
-void StopMintStake(const std::string& wallet_name)
-{
-    MinterThreads::mapped_type entry;
-    {
-        LOCK(g_minter_threads_mutex);
-        auto it = m_minter_threads.find(wallet_name);
-        if (it == m_minter_threads.end()) return;
-        entry = std::move(it->second);
-        m_minter_threads.erase(it);
+    // The first thread runs on the calling thread, so that a caller which wants
+    // to keep one of its own threads free does not have to spawn a thread just
+    // to wait for the search to finish.
+    std::vector<std::thread> threads;
+    threads.reserve(num_threads - 1);
+    for (unsigned int i = 1; i < num_threads; ++i) {
+        threads.emplace_back([&, i]() {
+            if (MineBlockForDurationSingle(chainman, duration, coinbase_script, stats, &stats_lock, thread_stats[i], i, mined)) {
+                mined.store(true);
+            }
+        });
     }
-    // Signal and join without the map lock: the join can take as long as the
-    // minter's current sleep. m_should_stop_minting is atomic, so cs_wallet
-    // is not needed to set it.
-    entry.first->m_should_stop_minting = true;
-    if (entry.second.joinable()) {
-        entry.second.join();
-    }
-}
 
-void StopAllMintStakes()
-{
-    MinterThreads stopping;
-    {
-        LOCK(g_minter_threads_mutex);
-        stopping.swap(m_minter_threads);
-    }
-    // Signal every minter first so they wind down in parallel, then join.
-    for (auto& [name, entry] : stopping) {
-        entry.first->m_should_stop_minting = true;
-    }
-    for (auto& [name, entry] : stopping) {
-        if (entry.second.joinable()) {
-            entry.second.join();
+    const bool found{MineBlockForDurationSingle(chainman, duration, coinbase_script, stats, &stats_lock, thread_stats[0], 0, mined)};
+    if (found) mined.store(true);
+
+    for (std::thread& thread : threads) thread.join();
+
+    // Merge whatever the last progress notification of each thread did not
+    // publish yet, so that the caller sees the complete result of the search.
+    if (stats) {
+        LOCK(stats_lock);
+        for (const MiningThreadStats& thread : thread_stats) {
+            stats->attempts += thread.stats.attempts - thread.published_attempts;
+            stats->best_leading_zero_bits = std::max(stats->best_leading_zero_bits, thread.stats.best_leading_zero_bits);
+            stats->target_leading_zero_bits = std::max(stats->target_leading_zero_bits, thread.stats.target_leading_zero_bits);
+            stats->target_difficulty = std::max(stats->target_difficulty, thread.stats.target_difficulty);
         }
     }
+
+    return mined.load();
 }
+
+bool SubmitCoinStake(ChainstateManager& chainman, const CMutableTransaction& txCoinStake)
+{
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+    CTxMemPool* mempool{chainstate.GetMempool()};
+
+    std::cout << "[mint] SubmitCoinStake: coinstake " << txCoinStake.GetHash().ToString()
+              << " nTime=" << txCoinStake.nTime
+              << " vin=" << txCoinStake.vin.size()
+              << " vout=" << txCoinStake.vout.size()
+              << " mempool=" << (mempool != nullptr)
+              << std::endl;
+
+    // The block is assembled by the same code that assembles a proof-of-work
+    // block, so that the coinbase commitment, the merkle root, the timestamp
+    // clamping and the validity test are all handled in exactly one place. The
+    // coinstake that was already found is handed to it, so that the kernel is
+    // not searched for a second time.
+    //
+    // The proof-of-stake coinbase output is empty - the reward is paid by the
+    // coinstake itself - so no coinbase script is needed here.
+    bool pfPoSCancel{false};
+    std::unique_ptr<CBlockTemplate> pblocktemplate;
+    try {
+        LOCK(cs_main);
+        pblocktemplate = BlockAssembler(chainstate, mempool)
+                             .CreateNewBlock(CScript(), /*pwallet=*/nullptr, &pfPoSCancel,
+                                             /*m_node=*/nullptr, CNoDestination(), &txCoinStake);
+    } catch (const std::runtime_error& e) {
+        LogPrintf("SubmitCoinStake: %s\n", e.what());
+        std::cout << "[mint] SubmitCoinStake: FAILED, assembling the block threw: " << e.what() << std::endl;
+        return false;
+    }
+    if (!pblocktemplate) {
+        std::cout << "[mint] SubmitCoinStake: FAILED, no block template was assembled" << std::endl;
+        return false;
+    }
+
+    const std::shared_ptr<const CBlock> block{std::make_shared<const CBlock>(pblocktemplate->block)};
+    std::cout << "[mint] SubmitCoinStake: submitting block " << block->GetHash().ToString()
+              << " txs=" << block->vtx.size()
+              << " nTime=" << block->nTime
+              << " nBits=" << strprintf("%08x", block->nBits)
+              << std::endl;
+    const bool accepted{chainman.ProcessNewBlock(block, /*force_processing=*/true, /*min_pow_checked=*/true, nullptr)};
+    std::cout << "[mint] SubmitCoinStake: ProcessNewBlock " << (accepted ? "accepted the block" : "REJECTED the block") << std::endl;
+    return accepted;
+}
+
 } // namespace node

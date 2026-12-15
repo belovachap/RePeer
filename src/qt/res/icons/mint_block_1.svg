@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Lever: arm and knob, pulled halfway down -->
+  <path d="M48 26 L58.3 22.2" fill="none" stroke="#3c3c3c" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="58.3" cy="22.2" r="3.5" fill="#d94b4b" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Cabinet -->
+  <rect x="6" y="12" width="44" height="44" rx="4" fill="#f0d0a0" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Marquee -->
+  <path d="M10 12 h36 a4 4 0 0 1 4 4 v6 h-44 v-6 a4 4 0 0 1 4 -4 z" fill="#3cb054" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Reel window -->
+  <rect x="11" y="25" width="34" height="16" rx="2" fill="#ffffff" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Reel symbols -->
+  <g fill="#f5c542" stroke="#8a6d1f" stroke-width="1.5">
+    <circle cx="16.7" cy="33" r="4.5"/>
+    <circle cx="28" cy="33" r="4.5"/>
+    <circle cx="39.3" cy="33" r="4.5"/>
+  </g>
+
+  <!-- Reel dividers -->
+  <path d="M22.3 25 v16 M33.7 25 v16" fill="none" stroke="#3c3c3c" stroke-width="1.5"/>
+
+  <!-- Payout tray -->
+  <rect x="10" y="45" width="36" height="7" rx="2" fill="#c8c8c8" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Base -->
+  <rect x="4" y="56" width="48" height="4" rx="2" fill="#8c8c8c" stroke="#3c3c3c" stroke-width="2"/>
+</svg>

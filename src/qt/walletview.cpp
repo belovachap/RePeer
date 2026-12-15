@@ -22,6 +22,7 @@
 #include <node/interface_ui.h>
 #include <util/strencodings.h>
 
+#include <qt/miningview.h>
 #include <qt/mintingview.h>
 #include <wallet/wallet.h>
 
@@ -38,6 +39,22 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     assert(walletModel);
 
     // Create tabs
+    mintingPage = new QWidget(this);
+    QVBoxLayout *vboxMinting = new QVBoxLayout();
+    mintingView = new MintingView(this);
+    mintingView->setModel(walletModel);
+
+    vboxMinting->addWidget(mintingView);
+    mintingPage->setLayout(vboxMinting);
+
+    miningPage = new QWidget(this);
+    QVBoxLayout *vboxMining = new QVBoxLayout();
+    miningView = new MiningView(this);
+    miningView->setModel(walletModel);
+
+    vboxMining->addWidget(miningView);
+    miningPage->setLayout(vboxMining);
+
     overviewPage = new OverviewPage(platformStyle);
     overviewPage->setWalletModel(walletModel);
 
@@ -48,14 +65,6 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
 
     vbox->addWidget(transactionView);
     transactionsPage->setLayout(vbox);
-
-    mintingPage = new QWidget(this);
-    QVBoxLayout *vboxMinting = new QVBoxLayout();
-    mintingView = new MintingView(this);
-    mintingView->setModel(walletModel);
-
-    vboxMinting->addWidget(mintingView);
-    mintingPage->setLayout(vboxMinting);
 
     receiveCoinsPage = new ReceiveCoinsDialog(platformStyle);
     receiveCoinsPage->setModel(walletModel);
@@ -69,9 +78,10 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     usedReceivingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::ReceivingTab, this);
     usedReceivingAddressesPage->setModel(walletModel->getAddressTableModel());
 
+    addWidget(miningPage);
+    addWidget(mintingPage);
     addWidget(overviewPage);
     addWidget(transactionsPage);
-    addWidget(mintingPage);
     addWidget(receiveCoinsPage);
     addWidget(sendCoinsPage);
 
@@ -114,6 +124,8 @@ void WalletView::setClientModel(ClientModel *_clientModel)
 
     overviewPage->setClientModel(_clientModel);
     sendCoinsPage->setClientModel(_clientModel);
+    mintingView->setClientModel(_clientModel);
+    miningView->setClientModel(_clientModel);
     walletModel->setClientModel(_clientModel);
 }
 
@@ -153,6 +165,11 @@ void WalletView::gotoMintingPage()
     setCurrentWidget(mintingPage);
 }
 
+void WalletView::gotoMiningPage()
+{
+    setCurrentWidget(miningPage);
+}
+
 void WalletView::gotoReceiveCoinsPage()
 {
     setCurrentWidget(receiveCoinsPage);
@@ -179,7 +196,7 @@ void WalletView::encryptWallet()
     GUIUtil::ShowModalDialogAsynchronously(dlg);
 }
 
-void WalletView::decryptForMinting(bool status, bool completely)
+void WalletView::decryptWallet(bool status)
 {
     if (!walletModel)
         return;
@@ -189,14 +206,6 @@ void WalletView::decryptForMinting(bool status, bool completely)
         AskPassphraseDialog dlg(AskPassphraseDialog::Unlock, this);
         dlg.setModel(walletModel);
         dlg.exec();
-
-        if (walletModel->getEncryptionStatus() != WalletModel::Unlocked)
-            return;
-
-        {
-            LOCK(walletModel->wallet().wallet()->cs_wallet);
-            walletModel->wallet().wallet()->m_mint_only_unlocked = !completely;
-        }
     }
     else
     {
@@ -204,10 +213,6 @@ void WalletView::decryptForMinting(bool status, bool completely)
             return;
 
         walletModel->setWalletLocked(true);
-        {
-            LOCK(walletModel->wallet().wallet()->cs_wallet);
-            walletModel->wallet().wallet()->m_mint_only_unlocked = false;
-        }
     }
 }
 void WalletView::backupWallet()

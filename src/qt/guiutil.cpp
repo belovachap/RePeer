@@ -233,6 +233,22 @@ QString HtmlEscape(const std::string& str, bool fMultiLine)
     return HtmlEscape(QString::fromStdString(str), fMultiLine);
 }
 
+QString TruncateMiddle(const QString& str, int prefix_length, int suffix_length)
+{
+    if (str.length() <= prefix_length + suffix_length + 3) return str;
+    return str.left(prefix_length) + "..." + str.right(suffix_length);
+}
+
+QString TruncateTransactionID(const QString& txid)
+{
+    return TruncateMiddle(txid, 6, 6);
+}
+
+QString TruncateAddress(const QString& address)
+{
+    return TruncateMiddle(address, 11, 6);
+}
+
 void copyEntryData(const QAbstractItemView *view, int column, int role)
 {
     if(!view || !view->selectionModel())

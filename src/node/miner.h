@@ -10,6 +10,8 @@
 #include <primitives/block.h>
 #include <txmempool.h>
 #include <node/context.h>
+#include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdint.h>
@@ -134,6 +136,22 @@ struct update_for_parent_inclusion
     CTxMemPool::txiter iter;
 };
 
+//! Statistics about a proof-of-work mining attempt.
+struct MiningStats {
+    //! Number of proof-of-work hashes that were computed.
+    uint64_t attempts{0};
+    //! The number of leading zero bits of the best hash found so far.
+    uint32_t best_leading_zero_bits{0};
+    //! The number of leading zero bits required by the proof-of-work target.
+    uint32_t target_leading_zero_bits{0};
+    //! The difficulty of the proof-of-work target that was aimed for.
+    double target_difficulty{0};
+    //! Optional callback invoked with the latest statistics while mining is in
+    //! progress. It runs on the mining thread and is throttled by the caller,
+    //! so implementations must not block for long.
+    std::function<void(const MiningStats&)> progress_callback;
+};
+
 /** Generate a new block, without valid proof-of-work */
 class BlockAssembler
 {
@@ -167,8 +185,15 @@ public:
     explicit BlockAssembler(Chainstate& chainstate, const CTxMemPool* mempool);
     explicit BlockAssembler(Chainstate& chainstate, const CTxMemPool* mempool, const Options& options);
 
-    /** Construct a new block template with coinbase to scriptPubKeyIn */
-    std::unique_ptr<CBlockTemplate> CreateNewBlock(const CScript& scriptPubKeyIn, CWallet* pwallet=nullptr, bool* pfPoSCancel=nullptr, NodeContext* m_node=nullptr, CTxDestination destination=CNoDestination());
+    /** Construct a new block template with coinbase to scriptPubKeyIn
+     *
+     * When preset_coinstake is not null, that coinstake is used for the block
+     * instead of searching for one, which is what the minting page does: it runs
+     * the kernel search itself, so that it can report progress while the search
+     * runs. m_node is only needed in order to reach the chainstate manager and
+     * search for a coinstake, so it may be null when a coinstake is supplied.
+     */
+    std::unique_ptr<CBlockTemplate> CreateNewBlock(const CScript& scriptPubKeyIn, CWallet* pwallet=nullptr, bool* pfPoSCancel=nullptr, NodeContext* m_node=nullptr, CTxDestination destination=CNoDestination(), const CMutableTransaction* preset_coinstake=nullptr);
     //std::unique_ptr<CBlockTemplate> CreateNewBlock(const CScript& scriptPubKeyIn);
 
     inline static std::optional<int64_t> m_last_block_num_txs{};
@@ -211,15 +236,48 @@ namespace boost {
     class thread_group;
 } // namespace boost
 
-void StartMintStake(NodeContext& m_node, std::shared_ptr<CWallet> wallet);
-void StopMintStake(const std::string& wallet_name);
-void StopAllMintStakes();
-bool SignBlock(CBlock& block, const CWallet& keystore);
-
 /** Generate blocks (proof-of-work mining) */
 bool GenerateBlocks(const CChainParams& params, Chainstate& chainstate, CTxMemPool* mempool, int nGenerate, const CScript& coinbase_script);
-void StartMining(NodeContext& m_node);
-void StopMining();
+
+/** Attempt to mine a single proof-of-work block for at most the given duration.
+ *
+ * A block template is assembled from the current chain tip and mempool, and its
+ * nonce is incremented until either a valid proof of work is found, the given
+ * duration elapses, the chain tip changes, or a shutdown is requested. A block
+ * that is mined is submitted to the node, so that its reward is collected.
+ *
+ * The search is spread over the given number of threads. Every thread assembles
+ * its own block template carrying its own extra nonce, so that the threads
+ * search blocks that differ from one another instead of computing the very same
+ * hashes. The first thread runs on the calling thread, so that a caller which
+ * wants to keep its own thread free does not have to spawn one just to wait for
+ * the search to finish.
+ *
+ * @param[in] chainman        The chainstate manager to mine on top of.
+ * @param[in] duration        How long to keep hashing for.
+ * @param[in] coinbase_script The scriptPubKey that the block reward is paid to.
+ * @param[in] stats           Optional statistics to update while mining. They
+ *                            are merged across all threads.
+ * @param[in] num_threads     How many threads to search with.
+ * @returns true if a block was mined and accepted by the node.
+ */
+bool MineBlockForDuration(ChainstateManager& chainman, std::chrono::milliseconds duration,
+                          const CScript& coinbase_script, MiningStats* stats = nullptr,
+                          unsigned int num_threads = 1);
+
+/** Submit a proof-of-stake block carrying an already found coinstake.
+ *
+ * The coinstake must have been found by CWallet::CreateCoinStake(). A block is
+ * assembled around it and submitted to the node, so that it is validated, added
+ * to the chain and relayed, and so that the wallet is credited with the block
+ * reward. Finding a kernel is only half of a mint: without this, the coinstake
+ * is discarded as soon as the search returns.
+ *
+ * @param[in] chainman     The chainstate manager to mint on top of.
+ * @param[in] txCoinStake  The coinstake transaction that was found.
+ * @returns true if the block was accepted by the node.
+ */
+bool SubmitCoinStake(ChainstateManager& chainman, const CMutableTransaction& txCoinStake);
 
 /** Update an old GenerateCoinbaseCommitment from CreateNewBlock after the block txs have changed */
 void RegenerateCommitments(CBlock& block, ChainstateManager& chainman);

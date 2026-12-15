@@ -424,11 +424,8 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
         return tr("(n/a)");
     }
 
-    QString address = QString::fromStdString(wtx->address);
-    if (!tooltip && address.length() > 17) {
-        address = address.left(11) + "..." + address.right(6);
-    }
-    return address;
+    const QString address = QString::fromStdString(wtx->address);
+    return tooltip ? address : GUIUtil::TruncateAddress(address);
 }
 
 QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
@@ -553,13 +550,7 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         case Type:
             return formatTxType(rec);
         case Transaction:
-            {
-                QString txhash = rec->getTxHash();
-                if (txhash.length() > 12) {
-                    txhash = txhash.left(6) + "..." + txhash.right(6);
-                }
-                return txhash;
-            }
+            return GUIUtil::TruncateTransactionID(rec->getTxHash());
         case Address:
             return formatTxToAddress(rec, false);
         case Label:

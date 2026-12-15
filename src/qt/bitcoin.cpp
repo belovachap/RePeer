@@ -14,6 +14,7 @@
 #include <qt/guiutil.h>
 #include <qt/initexecutor.h>
 #include <qt/intro.h>
+#include <qt/mintingview.h>
 #include <qt/networkstyle.h>
 #include <qt/platformstyle.h>
 #include <qt/splashscreen.h>
@@ -197,6 +198,14 @@ void BitcoinApplication::createNode(interfaces::Init& init)
 
 bool BitcoinApplication::baseInitialize()
 {
+    // Open an audio output device now, rather than when the first minting
+    // attempt is made. The first time a QAudioSink is created, the audio
+    // backend has to load its client library, connect to the system sound
+    // server and enumerate the available output devices, which is far too slow
+    // to do in the middle of the slot machine animation. Doing it here, before
+    // the window is even shown, moves that cost out of the way entirely.
+    MintingView::warmUpAudio();
+
     return node().baseInitialize();
 }
 
@@ -383,8 +392,6 @@ int GuiMain(int argc, char* argv[])
     // - Do not call Params() before this step
     // - QSettings() will use the new application name after this, resulting in network-specific settings
     SetupServerArgs(gArgs, init.get());
-    // Qt-only: register -generate so only the GUI can enable CPU mining
-    gArgs.AddArg("-generate", strprintf("Generate blocks (default: %d)", false), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
     std::string parse_error;
     if (!gArgs.ParseParameters(argc, argv, parse_error)) {
         InitError(Untranslated(strprintf("Error parsing command line arguments: %s", parse_error)));

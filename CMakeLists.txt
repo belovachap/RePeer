@@ -28,7 +28,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(CRYPTO REQUIRED libcrypto)
 pkg_check_modules(SSL REQUIRED libssl)
 find_package(Boost CONFIG REQUIRED COMPONENTS unit_test_framework)
-find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Widgets Network Multimedia)
 find_package(SQLite3 REQUIRED)
 
 # Submodules
@@ -485,8 +485,6 @@ set(CMAKE_AUTORCC ON)
 
 set(REPEER-QT_SOURCE_FILES
   src/core_write.cpp
-  src/kernelrecord.cpp
-  src/kernelrecord.h
 
   src/init/bitcoin-qt.cpp
 
@@ -522,10 +520,8 @@ set(REPEER-QT_SOURCE_FILES
   src/qt/intro.cpp
   src/qt/intro.h
   src/qt/main.cpp
-  src/qt/mintingfilterproxy.cpp
-  src/qt/mintingfilterproxy.h
-  src/qt/mintingtablemodel.cpp
-  src/qt/mintingtablemodel.h
+  src/qt/miningview.cpp
+  src/qt/miningview.h
   src/qt/mintingview.cpp
   src/qt/mintingview.h
   src/qt/modaloverlay.cpp
@@ -589,7 +585,7 @@ target_include_directories(repeer-qt PUBLIC
 )
 target_link_libraries(repeer-qt PUBLIC
   repeer-wallet
-  Qt::Core Qt::DBus Qt::Network Qt::Widgets
+  Qt::Core Qt::DBus Qt::Network Qt::Widgets Qt::Multimedia
 )
 
 # unit testing executable

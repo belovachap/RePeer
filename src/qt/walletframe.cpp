@@ -77,7 +77,7 @@ bool WalletFrame::addView(WalletView* walletView)
     if (current_wallet_view) {
         walletView->setCurrentIndex(current_wallet_view->currentIndex());
     } else {
-        walletView->gotoOverviewPage();
+        walletView->gotoMiningPage();
     }
 
     walletStack->addWidget(walletView);
@@ -158,6 +158,13 @@ void WalletFrame::gotoMintingPage()
         i.value()->gotoMintingPage();
 }
 
+void WalletFrame::gotoMiningPage()
+{
+    QMap<WalletModel*, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoMiningPage();
+}
+
 void WalletFrame::gotoReceiveCoinsPage()
 {
     QMap<WalletModel*, WalletView*>::const_iterator i;
@@ -179,18 +186,11 @@ void WalletFrame::encryptWallet()
         walletView->encryptWallet();
 }
 
-void WalletFrame::decryptForMinting(bool status)
+void WalletFrame::decryptWallet(bool status)
 {
     WalletView *walletView = currentWalletView();
     if (walletView)
-        walletView->decryptForMinting(status);
-}
-
-void WalletFrame::decryptCompletely(bool status)
-{
-    WalletView *walletView = currentWalletView();
-    if (walletView)
-        walletView->decryptForMinting(status, true);
+        walletView->decryptWallet(status);
 }
 
 void WalletFrame::backupWallet()

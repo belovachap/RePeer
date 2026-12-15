@@ -14,6 +14,7 @@
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QIcon>
 #include <QPainter>
 #include <QRadialGradient>
 #include <QScreen>
@@ -51,12 +52,64 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     pixPaint.setFont(QFont(font, 33));
     QFontMetrics fm = pixPaint.fontMetrics();
     int titleTextWidth = GUIUtil::TextWidth(fm, titleText);
-    pixPaint.drawText((pixmap.width() / 2) / devicePixelRatio - (titleTextWidth / 2), paddingTop, titleText);
+    const int titleLeft = (pixmap.width() / 2) / devicePixelRatio - (titleTextWidth / 2);
+    pixPaint.drawText(titleLeft, paddingTop, titleText);
+
+    // The vertical extent of the title text, used to centre the card suits
+    // that flank it. This has to be captured before the font is changed below.
+    const int titleTop = paddingTop - fm.ascent();
+    const int titleHeight = fm.ascent() + fm.descent();
 
     pixPaint.setFont(QFont(font, 15));
     fm = pixPaint.fontMetrics();
-    int versionTextWidth  = GUIUtil::TextWidth(fm, versionText);
-    pixPaint.drawText((pixmap.width() / 2) / devicePixelRatio - (versionTextWidth / 2), paddingTop + titleVersionVSpace, versionText);
+
+    // A small, pixel-art dumbo octopus sits between a pair of parentheses that
+    // follow the version number. The parentheses are laid out as part of the
+    // version text, so that the whole line - version number, icon and closing
+    // parenthesis - is measured and centred as a single unit, and so that the
+    // icon is placed in the gap between the two parentheses rather than on top
+    // of the text.
+    constexpr int dumboSize{20};
+    constexpr int dumboSpacing{4};
+    const QString versionPrefix{versionText + QStringLiteral(" (")};
+    const int versionPrefixWidth{GUIUtil::TextWidth(fm, versionPrefix)};
+    const int closeParenWidth{GUIUtil::TextWidth(fm, QStringLiteral(")"))};
+    const int versionTotalWidth{versionPrefixWidth + 2 * dumboSpacing + dumboSize + closeParenWidth};
+    const int versionBaseline{paddingTop + titleVersionVSpace};
+    const int versionLeft{static_cast<int>((pixmap.width() / 2) / devicePixelRatio) - (versionTotalWidth / 2)};
+    pixPaint.drawText(versionLeft, versionBaseline, versionPrefix);
+
+    const int dumboLeft{versionLeft + versionPrefixWidth + dumboSpacing};
+    const int dumboTop{versionBaseline - fm.ascent() + (fm.ascent() + fm.descent() - dumboSize) / 2};
+    QIcon(QStringLiteral(":/icons/dumbo_octopus")).paint(&pixPaint,
+        QRect(dumboLeft, dumboTop, dumboSize, dumboSize));
+    pixPaint.drawText(dumboLeft + dumboSize + dumboSpacing, versionBaseline, QStringLiteral(")"));
+
+    // Draw the club and the heart to the left of the title, and the diamond
+    // and the spade to its right, so that the title is framed by the four
+    // suits of a deck of cards. The suit closest to the title is the one that
+    // is drawn first, and the other one is placed further outwards.
+    static const char* const left_suit_icons[] = {
+        ":/icons/suit_club",
+        ":/icons/suit_heart",
+    };
+    static const char* const right_suit_icons[] = {
+        ":/icons/suit_diamond",
+        ":/icons/suit_spade",
+    };
+    constexpr int suit_size{28};
+    constexpr int suit_spacing{34};
+    constexpr int suit_margin{10};
+    const int suits_top{titleTop + (titleHeight - suit_size) / 2};
+    for (int i = 0; i < 2; ++i) {
+        const int x{titleLeft - suit_margin - suit_size - (1 - i) * suit_spacing};
+        QIcon(left_suit_icons[i]).paint(&pixPaint, QRect(x, suits_top, suit_size, suit_size));
+    }
+    const int titleRight{titleLeft + titleTextWidth};
+    for (int i = 0; i < 2; ++i) {
+        const int x{titleRight + suit_margin + i * suit_spacing};
+        QIcon(right_suit_icons[i]).paint(&pixPaint, QRect(x, suits_top, suit_size, suit_size));
+    }
 
     pixPaint.end();
 

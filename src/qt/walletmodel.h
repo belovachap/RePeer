@@ -17,7 +17,6 @@
 enum class OutputType;
 
 class AddressTableModel;
-class MintingTableModel;
 class ClientModel;
 class PlatformStyle;
 class RecentRequestsTableModel;
@@ -59,8 +58,7 @@ public:
         AmountWithFeeExceedsBalance,
         DuplicateAddress,
         TransactionCreationFailed, // Error returned when wallet is still locked
-        PaymentRequestExpired,
-        MintOnlyMode
+        PaymentRequestExpired
     };
 
     enum EncryptionStatus
@@ -75,8 +73,6 @@ public:
     RecentRequestsTableModel* getRecentRequestsTableModel() const;
 
     EncryptionStatus getEncryptionStatus() const;
-
-    MintingTableModel* getMintingTableModel() const;
 
     // Check address for validity
     bool validateAddress(const QString& address) const;
@@ -102,14 +98,14 @@ public:
     // Wallet encryption
     bool setWalletEncrypted(const SecureString& passphrase);
     // Passphrase only needed when unlocking
-    bool setWalletLocked(bool locked, const SecureString &passPhrase=SecureString(), int64_t nSeconds = 0, bool fMintOnly = false);
+    bool setWalletLocked(bool locked, const SecureString &passPhrase=SecureString(), int64_t nSeconds = 0);
     bool changePassphrase(const SecureString &oldPass, const SecureString &newPass);
 
     // RAII object for unlocking wallet, returned by requestUnlock()
     class UnlockContext
     {
     public:
-        UnlockContext(WalletModel *wallet, bool valid, bool relock, bool minter = false);
+        UnlockContext(WalletModel *wallet, bool valid, bool relock);
         ~UnlockContext();
 
         bool isValid() const { return valid; }
@@ -124,7 +120,6 @@ public:
         WalletModel *wallet;
         bool valid;
         const bool relock;
-        bool minter;
     };
 
     UnlockContext requestUnlock();
@@ -165,7 +160,6 @@ private:
     bool fForceCheckBalanceChanged{false};
 
     AddressTableModel *addressTableModel;
-    MintingTableModel *mintingTableModel;
     TransactionTableModel *transactionTableModel;
     RecentRequestsTableModel *recentRequestsTableModel;
 

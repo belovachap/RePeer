@@ -179,14 +179,6 @@ void Shutdown(NodeContext& node)
         client->flush();
     }
 
-    // Stop the CPU miner and join the stake minters before anything they
-    // use is stopped or destroyed: they call ConnectBlock (script-check
-    // queue), hold a raw pointer to connman, and dereference chainman and
-    // mempool. StopMining() goes first because the CPU miner iterates
-    // m_minter_threads, which StopAllMintStakes() clears.
-    node.init->stopMining();
-    node.init->stopAllMinting();
-
     // Because these depend on each-other, we make sure that neither can be
     // using the other before destroying them.
     if (node.peerman) UnregisterValidationInterface(node.peerman.get());
@@ -421,8 +413,6 @@ void SetupServerArgs(ArgsManager& argsman, interfaces::Init* init)
     argsman.AddArg("-blockmaxweight=<n>", strprintf("Set maximum BIP141 block weight (default: %d)", DEFAULT_BLOCK_MAX_WEIGHT), ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
     argsman.AddArg("-blockversion=<n>", "Override block version to test forking scenarios", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::BLOCK_CREATION);
 
-    gArgs.AddArg("-nominting", "Disable minting of POS blocks", ArgsManager::ALLOW_ANY, OptionsCategory::BLOCK_CREATION);
-
     // peercoin parameters
     gArgs.AddArg("-printstakemodifier", "Print stakemodifier selection parameters if debug is enabled", ArgsManager::ALLOW_ANY, OptionsCategory::DEBUG_TEST);
     gArgs.AddArg("-printcoinstake", "Print coinstake if debug is enabled", ArgsManager::ALLOW_ANY, OptionsCategory::DEBUG_TEST);
@@ -430,7 +420,6 @@ void SetupServerArgs(ArgsManager& argsman, interfaces::Init* init)
     gArgs.AddArg("-printcreation", "Print coin creation if debug is enabled", ArgsManager::ALLOW_ANY, OptionsCategory::DEBUG_TEST);
 
     gArgs.AddArg("-reservebalance=<amt>", "Reserve this many coins", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
-    gArgs.AddArg("-minting", "Enable minting (default: true)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 
     // Add the hidden options
     argsman.AddHiddenArgs(hidden_args);
@@ -1336,10 +1325,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     }, DUMP_BANS_INTERVAL);
 
     if (node.peerman) node.peerman->StartScheduledTasks(*node.scheduler);
-
-    if (args.GetBoolArg("-generate", false)) {
-        node.init->startMining(node);
-    }
 
     return true;
 }

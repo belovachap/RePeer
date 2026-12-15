@@ -7,7 +7,7 @@ Start on the top and push enter after each command is pasted into the terminal.
 ## Install Dependencies
 
 ```
-sudo apt install git cmake ninja-build build-essential pkg-config libssl-dev libsqlite3-dev libboost-dev qt6-base-dev
+sudo apt install git cmake ninja-build build-essential pkg-config libssl-dev libsqlite3-dev libboost-dev libboost-test-dev qt6-base-dev qt6-multimedia-dev
 ```
 
 ## Get Code
@@ -34,3 +34,8 @@ cmake .. -DCMAKE_BUILD_TYPE=Release -G Ninja
 cmake --build . -j$(nproc)
 ```
 
+## Play :)
+
+```
+./bin/repeer-qt -testnet
+```

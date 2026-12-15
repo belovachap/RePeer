@@ -18,6 +18,7 @@ class SendCoinsDialog;
 class SendCoinsRecipient;
 class TransactionView;
 class MintingView;
+class MiningView;
 class WalletModel;
 class AddressBookPage;
 
@@ -60,6 +61,7 @@ private:
     OverviewPage *overviewPage;
     QWidget *transactionsPage;
     QWidget *mintingPage;
+    QWidget *miningPage;
     ReceiveCoinsDialog *receiveCoinsPage;
     SendCoinsDialog *sendCoinsPage;
     AddressBookPage *usedSendingAddressesPage;
@@ -67,6 +69,7 @@ private:
 
     TransactionView *transactionView;
     MintingView *mintingView;
+    MiningView *miningView;
 
     QProgressDialog* progressDialog{nullptr};
     const PlatformStyle *platformStyle;
@@ -78,6 +81,8 @@ public Q_SLOTS:
     void gotoHistoryPage();
     /** Switch to minting page */
     void gotoMintingPage();
+    /** Switch to mining page */
+    void gotoMiningPage();
     /** Switch to receive coins page */
     void gotoReceiveCoinsPage();
     /** Switch to send coins page */
@@ -90,8 +95,8 @@ public Q_SLOTS:
     void processNewTransaction(const QModelIndex& parent, int start, int /*end*/);
     /** Encrypt the wallet */
     void encryptWallet();
-    /** Decrypt wallet for minting only */
-    void decryptForMinting(bool status, bool completely = false);
+    /** Decrypt wallet */
+    void decryptWallet(bool status);
     /** Backup the wallet */
     void backupWallet();
     /** Change encrypted wallet passphrase */

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Wooden outer rim -->
+  <circle cx="32" cy="32" r="30" fill="#8c5a2b" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- The track that the little white ball rolls around on -->
+  <circle cx="32" cy="32" r="27" fill="#2b2b2b"/>
+
+  <!-- The pockets. The black ones are the wheel showing through between the
+       coloured ones, which are drawn on top of it. The whole group is rotated
+       by a different amount on every frame, so that the wheel appears to spin. -->
+  <g transform="rotate(270 32 32)">
+    <circle cx="32" cy="32" r="22" fill="#1a1a1a"/>
+    <g stroke="#3c3c3c" stroke-width="0.5">
+      <path fill="#3cb054" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(30 32 32)"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(90 32 32)"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(150 32 32)"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(210 32 32)"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(270 32 32)"/>
+      <path fill="#cc2936" d="M26.31 10.75 A22 22 0 0 1 37.69 10.75 L34.59 22.34 A10 10 0 0 0 29.41 22.34 Z" transform="rotate(330 32 32)"/>
+    </g>
+  </g>
+
+  <!-- The wooden fret that separates the pockets from the track -->
+  <circle cx="32" cy="32" r="22" fill="none" stroke="#8c5a2b" stroke-width="1"/>
+
+  <!-- The cone and the hub in the middle of the wheel -->
+  <circle cx="32" cy="32" r="10" fill="#c8a165" stroke="#3c3c3c" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="3.5" fill="#8c5a2b" stroke="#3c3c3c" stroke-width="1"/>
+
+  <!-- The little white ball, bouncing back outwards again -->
+  <circle cx="55.18" cy="38.21" r="1.8" fill="#ffffff" stroke="#9a9a9a" stroke-width="0.4"/>
+</svg>

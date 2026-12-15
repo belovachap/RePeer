@@ -48,9 +48,40 @@ bool IsProtocolV15(const CBlockIndex* pindexPrev);
 // Compute the hash modifier for proof-of-stake
 bool ComputeNextStakeModifier(const CBlockIndex* pindexCurrent, uint64_t& nStakeModifier, bool& fGeneratedStakeModifier, Chainstate& chainstate);
 
+// Compute the difficulty implied by a compact target (nBits), using the same
+// formula as the block difficulty calculation.
+double GetDifficultyFromCompact(unsigned int nCompact);
+
+//! Resolve the stake modifier that a kernel timestamp hashes with.
+//!
+//! The modifier is chosen by walking back from the tip of the chain to the last
+//! block that generated a modifier at least (nStakeMinAge minus a selection
+//! interval) older than the kernel timestamp. That walk covers thousands of
+//! block index entries, and it has to be done under cs_main.
+//!
+//! A kernel search therefore resolves the modifier for every timestamp that it
+//! is going to try up front, under a single acquisition of cs_main, so that the
+//! hashes themselves can run in parallel without holding any lock. Resolving a
+//! modifier for every single hash instead makes every search thread wait for
+//! the same lock for almost all of its time, which leaves the CPU idle no
+//! matter how many threads are searching.
+//!
+//! @param[in]  nTimeTx        The kernel timestamp.
+//! @param[in]  pindexPrev     The tip of the chain to walk back from.
+//! @param[out] nStakeModifier The modifier that was resolved.
+//! @returns false if the modifier could not be resolved, in which case the
+//!          caller must fall back on resolving it for every hash.
+bool ResolveKernelStakeModifier(int64_t nTimeTx, CBlockIndex* pindexPrev, uint64_t& nStakeModifier);
+
 // Check whether stake kernel meets hash target
 // Sets hashProofOfStake on success return
-bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBlockHeader& blockFrom, unsigned int nTxPrevOffset, const CTransactionRef& txPrev, const COutPoint& prevout, unsigned int nTimeTx, uint256& hashProofOfStake, bool fPrintProofOfStake, Chainstate& chainstate);
+// If pdifficulty_achieved is non-null, it is set to the difficulty that the
+// computed kernel hash would have satisfied. Comparing it against
+// GetDifficultyFromCompact(nBits) tells whether the kernel hash target was met.
+// If precomputed_modifier is non-null, it is the stake modifier that the kernel
+// timestamp hashes with, already resolved by the caller, so that the block
+// index does not have to be walked - and cs_main held - for this hash.
+bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBlockHeader& blockFrom, unsigned int nTxPrevOffset, const CTransactionRef& txPrev, const COutPoint& prevout, unsigned int nTimeTx, uint256& hashProofOfStake, bool fPrintProofOfStake, Chainstate& chainstate, double* pdifficulty_achieved = nullptr, const uint64_t* precomputed_modifier = nullptr);
 
 // Check kernel hash target and coinstake signature
 // Sets hashProofOfStake on success return

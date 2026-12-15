@@ -8,8 +8,6 @@
 #include <qt/sendcoinsdialog.h>
 #include <qt/transactiontablemodel.h>
 
-#include <qt/mintingtablemodel.h>
-
 #include <interfaces/handler.h>
 #include <interfaces/node.h>
 #include <key_io.h>
@@ -38,14 +36,12 @@ WalletModel::WalletModel(std::unique_ptr<interfaces::Wallet> wallet, ClientModel
     m_client_model(&client_model),
     m_node(client_model.node()),
     addressTableModel(nullptr),
-    mintingTableModel(nullptr),
     transactionTableModel(nullptr),
     recentRequestsTableModel(nullptr),
     cachedEncryptionStatus(Unencrypted),
     timer(new QTimer(this))
 {
     addressTableModel = new AddressTableModel(this);
-    mintingTableModel = new MintingTableModel(this);
     transactionTableModel = new TransactionTableModel(platformStyle, this);
     recentRequestsTableModel = new RecentRequestsTableModel(this);
 
@@ -147,9 +143,6 @@ bool WalletModel::validateAddress(const QString& address) const
 
 WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl)
 {
-    if (m_wallet->isMintOnlyUnlocked())
-        return MintOnlyMode;
-
     CAmount total = 0;
     bool fSubtractFeeFromAmount = false;
     QList<SendCoinsRecipient> recipients = transaction.getRecipients();
@@ -285,11 +278,6 @@ AddressTableModel* WalletModel::getAddressTableModel() const
     return addressTableModel;
 }
 
-MintingTableModel* WalletModel::getMintingTableModel() const
-{
-    return mintingTableModel;
-}
-
 TransactionTableModel* WalletModel::getTransactionTableModel() const
 {
     return transactionTableModel;
@@ -321,7 +309,7 @@ bool WalletModel::setWalletEncrypted(const SecureString& passphrase)
     return m_wallet->encryptWallet(passphrase);
 }
 
-bool WalletModel::setWalletLocked(bool locked, const SecureString &passPhrase, int64_t nSeconds, bool fMintOnly)
+bool WalletModel::setWalletLocked(bool locked, const SecureString &passPhrase, int64_t nSeconds)
 {
     if(locked)
     {
@@ -333,11 +321,6 @@ bool WalletModel::setWalletLocked(bool locked, const SecureString &passPhrase, i
         // Unlock
         if (!m_wallet->unlock(passPhrase))
             return false;
-
-        {
-            LOCK(m_wallet->wallet()->cs_wallet);
-            m_wallet->wallet()->m_mint_only_unlocked = fMintOnly;
-        }
 
         if (nSeconds > 0 && nSeconds < std::numeric_limits<int>::max())  // seconds
             m_wallet->relockWalletAfterDuration(nSeconds);
@@ -433,13 +416,6 @@ void WalletModel::unsubscribeFromCoreSignals()
 WalletModel::UnlockContext WalletModel::requestUnlock()
 {
     bool was_locked = getEncryptionStatus() == Locked;
-    bool was_minting = m_wallet->isMintOnlyUnlocked();
-
-    if ((!was_locked) && m_wallet->isMintOnlyUnlocked())
-    {
-        setWalletLocked(true);
-        was_locked = getEncryptionStatus() == Locked;
-    }
     if(was_locked)
     {
         // Request UI to unlock wallet
@@ -448,27 +424,21 @@ WalletModel::UnlockContext WalletModel::requestUnlock()
     // If wallet is still locked, unlock was failed or cancelled, mark context as invalid
     bool valid = getEncryptionStatus() != Locked;
 
-    return UnlockContext(this, valid, was_locked && !m_wallet->isMintOnlyUnlocked(), was_minting);
+    return UnlockContext(this, valid, was_locked);
 }
 
-WalletModel::UnlockContext::UnlockContext(WalletModel *_wallet, bool _valid, bool _relock, bool _minter):
+WalletModel::UnlockContext::UnlockContext(WalletModel *_wallet, bool _valid, bool _relock):
         wallet(_wallet),
         valid(_valid),
-        relock(_relock),
-        minter(_minter)
+        relock(_relock)
 {
 }
 
 WalletModel::UnlockContext::~UnlockContext()
 {
-    if(valid && relock && !minter)
+    if(valid && relock)
     {
         wallet->setWalletLocked(true);
-    }
-
-    {
-        LOCK(wallet->wallet().wallet()->cs_wallet);
-        wallet->wallet().wallet()->m_mint_only_unlocked = minter;
     }
 }
 

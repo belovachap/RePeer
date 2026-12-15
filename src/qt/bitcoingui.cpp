@@ -69,7 +69,6 @@ const std::string BitcoinGUI::DEFAULT_UIPLATFORM = "other";
 BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformStyle, const NetworkStyle *networkStyle, QWidget *parent) :
     QMainWindow(parent),
     m_node(node),
-    decryptForMintingAction(0),
     platformStyle(_platformStyle),
     m_network_style(networkStyle)
 {
@@ -198,42 +197,44 @@ void BitcoinGUI::createActions()
     overviewAction->setStatusTip(tr("Show general overview of wallet"));
     overviewAction->setToolTip(overviewAction->statusTip());
     overviewAction->setCheckable(true);
-    overviewAction->setShortcut(QKeySequence(QStringLiteral("Alt+1")));
     tabGroup->addAction(overviewAction);
 
     sendCoinsAction = new QAction(QIcon(":/icons/send"), tr("&Send"), this);
     sendCoinsAction->setStatusTip(tr("Send coins to a Peercoin address"));
     sendCoinsAction->setToolTip(sendCoinsAction->statusTip());
     sendCoinsAction->setCheckable(true);
-    sendCoinsAction->setShortcut(QKeySequence(QStringLiteral("Alt+2")));
     tabGroup->addAction(sendCoinsAction);
 
     receiveCoinsAction = new QAction(QIcon(":/icons/receiving_addresses"), tr("&Receive"), this);
     receiveCoinsAction->setStatusTip(tr("Request payments (generates QR codes and peercoin: URIs)"));
     receiveCoinsAction->setToolTip(receiveCoinsAction->statusTip());
     receiveCoinsAction->setCheckable(true);
-    receiveCoinsAction->setShortcut(QKeySequence(QStringLiteral("Alt+3")));
     tabGroup->addAction(receiveCoinsAction);
 
     historyAction = new QAction(QIcon(":/icons/transactions"), tr("&Transactions"), this);
     historyAction->setStatusTip(tr("Browse transaction history"));
     historyAction->setToolTip(historyAction->statusTip());
     historyAction->setCheckable(true);
-    historyAction->setShortcut(QKeySequence(QStringLiteral("Alt+4")));
     tabGroup->addAction(historyAction);
 
     mintingAction = new QAction(QIcon(":/icons/minting"), tr("&Minting"), this);
     mintingAction->setStatusTip(tr("Show your minting capacity"));
     mintingAction->setToolTip(mintingAction->statusTip());
     mintingAction->setCheckable(true);
-    mintingAction->setShortcut(QKeySequence(QStringLiteral("Alt+5")));
     tabGroup->addAction(mintingAction);
+
+    miningAction = new QAction(QIcon(":/icons/mining"), tr("&Mining"), this);
+    miningAction->setStatusTip(tr("Mine blocks using the computer's CPU"));
+    miningAction->setToolTip(miningAction->statusTip());
+    miningAction->setCheckable(true);
+    tabGroup->addAction(miningAction);
 
     connect(overviewAction, &QAction::triggered, this, &BitcoinGUI::gotoOverviewPage);
     connect(sendCoinsAction, &QAction::triggered, [this]{ gotoSendCoinsPage(); });
     connect(receiveCoinsAction, &QAction::triggered, this, &BitcoinGUI::gotoReceiveCoinsPage);
     connect(historyAction, &QAction::triggered, this, &BitcoinGUI::gotoHistoryPage);
     connect(mintingAction, SIGNAL(triggered()), this, SLOT(gotoMintingPage()));
+    connect(miningAction, &QAction::triggered, this, &BitcoinGUI::gotoMiningPage);
 
     quitAction = new QAction(tr("E&xit"), this);
     quitAction->setStatusTip(tr("Quit application"));
@@ -244,12 +245,9 @@ void BitcoinGUI::createActions()
     encryptWalletAction->setStatusTip(tr("Encrypt the private keys that belong to your wallet"));
     encryptWalletAction->setCheckable(true);
     backupWalletAction = new QAction(tr("&Backup Wallet…"), this);
-    decryptForMintingAction = new QAction(tr("&Decrypt Wallet for Minting Only"), this);
-    decryptForMintingAction->setStatusTip(tr("Decrypt wallet only for minting. Sending coins will still require the password."));
-    decryptForMintingAction->setCheckable(true);
-    decryptCompletelyAction = new QAction(tr("&Decrypt Wallet Completely"), this);
-    decryptCompletelyAction->setStatusTip(tr("Decrypt wallet completely. No actions will require the password until wallet is relocked."));
-    decryptCompletelyAction->setCheckable(true);
+    decryptWalletAction = new QAction(tr("&Decrypt Wallet"), this);
+    decryptWalletAction->setStatusTip(tr("Decrypt wallet. No actions will require the password until the wallet is relocked."));
+    decryptWalletAction->setCheckable(true);
     backupWalletAction->setStatusTip(tr("Backup wallet to another location"));
     changePassphraseAction = new QAction(tr("&Change Passphrase…"), this);
     changePassphraseAction->setStatusTip(tr("Change the passphrase used for wallet encryption"));
@@ -285,8 +283,7 @@ void BitcoinGUI::createActions()
     {
         connect(encryptWalletAction, &QAction::triggered, walletFrame, &WalletFrame::encryptWallet);
         connect(backupWalletAction, &QAction::triggered, walletFrame, &WalletFrame::backupWallet);
-        connect(decryptForMintingAction, &QAction::triggered, walletFrame, &WalletFrame::decryptForMinting);
-        connect(decryptCompletelyAction, &QAction::triggered, walletFrame, &WalletFrame::decryptCompletely);
+        connect(decryptWalletAction, &QAction::triggered, walletFrame, &WalletFrame::decryptWallet);
         connect(changePassphraseAction, &QAction::triggered, walletFrame, &WalletFrame::changePassphrase);
         connect(usedSendingAddressesAction, &QAction::triggered, walletFrame, &WalletFrame::usedSendingAddresses);
         connect(usedReceivingAddressesAction, &QAction::triggered, walletFrame, &WalletFrame::usedReceivingAddresses);
@@ -380,8 +377,7 @@ void BitcoinGUI::createMenuBar()
     {
         QMenu *settings = appMenuBar->addMenu(tr("&Settings"));
         settings->addAction(encryptWalletAction);
-        settings->addAction(decryptForMintingAction);
-        settings->addAction(decryptCompletelyAction);
+        settings->addAction(decryptWalletAction);
         settings->addAction(changePassphraseAction);
     }
 
@@ -411,12 +407,13 @@ void BitcoinGUI::createToolBars()
         toolbar->setMovable(false);
         toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
         toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        toolbar->addAction(miningAction);
+        toolbar->addAction(mintingAction);
         toolbar->addAction(overviewAction);
         toolbar->addAction(sendCoinsAction);
         toolbar->addAction(receiveCoinsAction);
         toolbar->addAction(historyAction);
-        toolbar->addAction(mintingAction);
-        overviewAction->setChecked(true);
+        miningAction->setChecked(true);
 
         QWidget *spacer = new QWidget();
         spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -538,7 +535,7 @@ void BitcoinGUI::removeWallet(WalletModel* walletModel)
     m_wallet_selector->removeItem(index);
     if (m_wallet_selector->count() == 0) {
         setWalletActionsEnabled(false);
-        overviewAction->setChecked(true);
+        miningAction->setChecked(true);
     } else if (m_wallet_selector->count() == 1) {
         m_wallet_selector_label_action->setVisible(false);
         m_wallet_selector_action->setVisible(false);
@@ -581,6 +578,7 @@ void BitcoinGUI::setWalletActionsEnabled(bool enabled)
     receiveCoinsAction->setEnabled(enabled);
     historyAction->setEnabled(enabled);
     mintingAction->setEnabled(enabled);
+    miningAction->setEnabled(enabled);
     encryptWalletAction->setEnabled(enabled);
     backupWalletAction->setEnabled(enabled);
     changePassphraseAction->setEnabled(enabled);
@@ -605,6 +603,12 @@ void BitcoinGUI::gotoHistoryPage()
 void BitcoinGUI::gotoMintingPage()
 {
     if (walletFrame) walletFrame->gotoMintingPage();
+}
+
+void BitcoinGUI::gotoMiningPage()
+{
+    miningAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoMiningPage();
 }
 
 void BitcoinGUI::gotoReceiveCoinsPage()
@@ -858,6 +862,7 @@ void BitcoinGUI::changeEvent(QEvent *e)
         receiveCoinsAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/receiving_addresses")));
         historyAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/transactions")));
         mintingAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/minting")));
+        miningAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/mining")));
     }
 
     QMainWindow::changeEvent(e);
@@ -899,14 +904,6 @@ bool BitcoinGUI::eventFilter(QObject *object, QEvent *event)
 
 void BitcoinGUI::setEncryptionStatus(int status)
 {
-    bool mint_only = false;
-    if (walletFrame) {
-        WalletModel* wallet_model = walletFrame->currentWalletModel();
-        if (wallet_model) {
-            mint_only = wallet_model->wallet().isMintOnlyUnlocked();
-        }
-    }
-
     switch(status)
     {
     case WalletModel::Unencrypted:
@@ -914,22 +911,18 @@ void BitcoinGUI::setEncryptionStatus(int status)
         encryptWalletAction->setChecked(false);
         changePassphraseAction->setEnabled(false);
         encryptWalletAction->setEnabled(true);
-        decryptForMintingAction->setEnabled(false);
-        decryptForMintingAction->setChecked(false);
-        decryptCompletelyAction->setEnabled(false);
-        decryptCompletelyAction->setChecked(false);
+        decryptWalletAction->setEnabled(false);
+        decryptWalletAction->setChecked(false);
         break;
     case WalletModel::Unlocked:
         labelWalletEncryptionIcon->show();
         labelWalletEncryptionIcon->setThemedPixmap(QStringLiteral(":/icons/lock_open"), STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
-        labelWalletEncryptionIcon->setToolTip(mint_only ? tr("Wallet is <b>encrypted</b> and currently <b>unlocked for block minting only</b>") : tr("Wallet is <b>encrypted</b> and currently <b>unlocked</b>"));
+        labelWalletEncryptionIcon->setToolTip(tr("Wallet is <b>encrypted</b> and currently <b>unlocked</b>"));
         encryptWalletAction->setChecked(true);
         changePassphraseAction->setEnabled(true);
         encryptWalletAction->setEnabled(false);
-        decryptForMintingAction->setEnabled(mint_only);
-        decryptForMintingAction->setChecked(mint_only);
-        decryptCompletelyAction->setEnabled(true);
-        decryptCompletelyAction->setChecked(!mint_only);
+        decryptWalletAction->setEnabled(true);
+        decryptWalletAction->setChecked(true);
         break;
     case WalletModel::Locked:
         labelWalletEncryptionIcon->show();
@@ -938,10 +931,8 @@ void BitcoinGUI::setEncryptionStatus(int status)
         encryptWalletAction->setChecked(true);
         changePassphraseAction->setEnabled(true);
         encryptWalletAction->setEnabled(false);
-        decryptForMintingAction->setEnabled(true);
-        decryptForMintingAction->setChecked(false);
-        decryptCompletelyAction->setEnabled(true);
-        decryptCompletelyAction->setChecked(false);
+        decryptWalletAction->setEnabled(true);
+        decryptWalletAction->setChecked(false);
         break;
     }
 }

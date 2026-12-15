@@ -86,6 +86,21 @@ namespace GUIUtil
     QString HtmlEscape(const QString& str, bool fMultiLine=false);
     QString HtmlEscape(const std::string& str, bool fMultiLine=false);
 
+    /** Truncate a string to a prefix, an ellipsis and a suffix.
+     *  Strings that are short enough to be shown in full are returned unchanged.
+     */
+    QString TruncateMiddle(const QString& str, int prefix_length, int suffix_length);
+
+    /** Truncate a transaction id to its first 6 and last 6 characters, separated
+     *  by an ellipsis. Ids short enough to be shown in full are returned unchanged.
+     */
+    QString TruncateTransactionID(const QString& txid);
+
+    /** Truncate an address to its first 11 and last 6 characters, separated by an
+     *  ellipsis. Addresses short enough to be shown in full are returned unchanged.
+     */
+    QString TruncateAddress(const QString& address);
+
     /** Copy a field of the currently selected entry of a view to the clipboard. Does nothing if nothing
         is selected.
        @param[in] column  Data column to extract from the model

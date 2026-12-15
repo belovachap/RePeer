@@ -13,12 +13,69 @@
 #include <util/system.h>
 #include <random.h>
 #include <script/interpreter.h>
+#include <cmath>
+#include <string>
 
 #include <index/txindex.h>
 
 #include <boost/assign/list_of.hpp>
 
 using namespace std;
+
+double GetDifficultyFromCompact(unsigned int nCompact)
+{
+    int nShift = (nCompact >> 24) & 0xff;
+    double dDiff = (double)0x0000ffff / (double)(nCompact & 0x00ffffff);
+
+    while (nShift < 29) {
+        dDiff *= 256.0;
+        nShift++;
+    }
+    while (nShift > 29) {
+        dDiff /= 256.0;
+        nShift--;
+    }
+
+    return dDiff;
+}
+
+namespace {
+/**
+ * Compute the ratio of two non-negative CBigNums as a double.
+ *
+ * CBigNum only provides integer arithmetic, so the ratio is derived from the
+ * hexadecimal representations of both values. Every hexadecimal digit stands
+ * for four bits, which means that the difference in the number of digits
+ * gives the exponent of the ratio, while the leading digits give its
+ * mantissa.
+ */
+double BignumRatio(const CBigNum& numerator, const CBigNum& denominator)
+{
+    if (denominator <= 0) return 0;
+
+    const std::string num{numerator.GetHex()};
+    const std::string den{denominator.GetHex()};
+    if (num.empty() || den.empty()) return 0;
+
+    // Sixteen hexadecimal digits (64 bits) are more than enough to fill the
+    // mantissa of a double.
+    constexpr size_t MAX_DIGITS{16};
+    double num_value{0};
+    double den_value{0};
+    for (size_t i = 0; i < num.size() && i < MAX_DIGITS; ++i) {
+        const unsigned int digit{static_cast<unsigned int>(static_cast<unsigned char>(num[i]) >= 'A' ? num[i] - 'A' + 10 : num[i] - '0')};
+        num_value = num_value * 16 + digit;
+    }
+    for (size_t i = 0; i < den.size() && i < MAX_DIGITS; ++i) {
+        const unsigned int digit{static_cast<unsigned int>(static_cast<unsigned char>(den[i]) >= 'A' ? den[i] - 'A' + 10 : den[i] - '0')};
+        den_value = den_value * 16 + digit;
+    }
+    if (den_value == 0) return 0;
+
+    const int exponent{static_cast<int>(num.size()) - static_cast<int>(den.size())};
+    return (num_value / den_value) * std::pow(2.0, 4.0 * exponent);
+}
+} // namespace
 
 // Protocol switch time of v0.3 kernel protocol
 unsigned int nProtocolV03SwitchTime     = 1363800000;
@@ -518,6 +575,20 @@ static bool GetKernelStakeModifier(CBlockIndex* pindexPrev, uint256 hashBlockFro
         return GetKernelStakeModifierV03(pindexPrev, hashBlockFrom, nStakeModifier, nStakeModifierHeight, nStakeModifierTime, fPrintProofOfStake, chainstate);
 }
 
+bool ResolveKernelStakeModifier(int64_t nTimeTx, CBlockIndex* pindexPrev, uint64_t& nStakeModifier)
+{
+    if (!pindexPrev) return false;
+
+    // Only the v0.5 protocol picks the modifier by walking back from the tip of
+    // the chain. The older protocols resolve it differently, and are not used
+    // for minting, so the caller falls back on resolving it per hash for them.
+    if (!IsProtocolV05(nTimeTx)) return false;
+
+    int nStakeModifierHeight{0};
+    int64_t nStakeModifierTime{0};
+    return GetKernelStakeModifierV05(pindexPrev, nTimeTx, nStakeModifier, nStakeModifierHeight, nStakeModifierTime, /*fPrintProofOfStake=*/false);
+}
+
 // peercoin kernel protocol
 // coinstake must meet hash target according to the protocol:
 // kernel (input 0) must meet the formula
@@ -544,7 +615,7 @@ static bool GetKernelStakeModifier(CBlockIndex* pindexPrev, uint256 hashBlockFro
 //   quantities so as to generate blocks faster, degrading the system back into
 //   a proof-of-work situation.
 //
-bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBlockHeader& blockFrom, unsigned int nTxPrevOffset, const CTransactionRef& txPrev, const COutPoint& prevout, unsigned int nTimeTx, uint256& hashProofOfStake, bool fPrintProofOfStake, Chainstate& chainstate)
+bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBlockHeader& blockFrom, unsigned int nTxPrevOffset, const CTransactionRef& txPrev, const COutPoint& prevout, unsigned int nTimeTx, uint256& hashProofOfStake, bool fPrintProofOfStake, Chainstate& chainstate, double* pdifficulty_achieved, const uint64_t* precomputed_modifier)
 {
     const Consensus::Params& params = Params().GetConsensus();
     unsigned int nTimeBlockFrom = blockFrom.GetBlockTime();
@@ -568,7 +639,12 @@ bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBl
     uint64_t nStakeModifier = 0;
     int nStakeModifierHeight = 0;
     int64_t nStakeModifierTime = 0;
-    if (IsProtocolV03(nTimeTx))  // v0.3 protocol
+    if (precomputed_modifier) {
+        // The caller has already resolved the modifier, so that the block index
+        // does not have to be walked - and cs_main held - for this hash.
+        nStakeModifier = *precomputed_modifier;
+        ss << nStakeModifier;
+    } else if (IsProtocolV03(nTimeTx))  // v0.3 protocol
     {
         if (!GetKernelStakeModifier(pindexPrev, blockFrom.GetHash(), nTimeTx, nStakeModifier, nStakeModifierHeight, nStakeModifierTime, fPrintProofOfStake, chainstate))
             return false;
@@ -581,6 +657,13 @@ bool CheckStakeKernelHash(unsigned int nBits, CBlockIndex* pindexPrev, const CBl
 
     ss << nTimeBlockFrom << nTxPrevOffset << (txPrev->nTime? txPrev->nTime : nTimeBlockFrom) << prevout.n << nTimeTx;
     hashProofOfStake = Hash(ss);
+    if (pdifficulty_achieved) {
+        // Express how hard the kernel hash was relative to the network target:
+        // the difficulty that the computed hash would have satisfied. A value
+        // at or above GetDifficultyFromCompact(nBits) meets the target.
+        *pdifficulty_achieved = GetDifficultyFromCompact(nBits) *
+                                BignumRatio(bnCoinDayWeight * bnTargetPerCoinDay, CBigNum(hashProofOfStake));
+    }
     if (fPrintProofOfStake)
     {
         if (IsProtocolV03(nTimeTx)) {

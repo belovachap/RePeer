@@ -34,6 +34,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -100,6 +102,11 @@ static const int MAX_COINSTAKE_INPUTS = 4;
 static const CAmount MIN_TARGET_OUTPUT_AMOUNT = 10*COIN;
 static const int RECOMBINE_DIVISOR = 3;
 static const int MAX_MINTING_UTXOS = 1000;
+//! The maximum number of runs of timestamps that a wallet remembers having
+//! already searched for a kernel. Once it is exceeded, the oldest runs are
+//! forgotten, so that the memory used to remember the ground already covered
+//! stays bounded.
+static constexpr size_t MAX_TRIED_TIMESTAMP_RANGES = 4096;
 //! Default for -walletrejectlongchains
 static const bool DEFAULT_WALLET_REJECT_LONG_CHAINS{true};
 //! -txconfirmtarget default
@@ -109,6 +116,20 @@ static const bool DEFAULT_DISABLE_WALLET = false;
 static const bool DEFAULT_WALLETCROSSCHAIN = false;
 //! Pre-calculated constants for input size estimation in *virtual size*
 static constexpr size_t DUMMY_NESTED_P2WPKH_INPUT_SIZE = 91;
+
+//! Statistics about a proof-of-stake block minting attempt.
+struct MintingStats {
+    //! Number of proof-of-stake kernel hashes that were computed.
+    uint64_t attempts{0};
+    //! The highest difficulty achieved by any of the computed kernel hashes.
+    double max_difficulty{0};
+    //! The proof-of-stake target difficulty that was aimed for.
+    double target_difficulty{0};
+    //! Optional callback invoked with the latest statistics while minting is
+    //! in progress. It runs on the minting thread and is throttled by the
+    //! caller, so implementations must not block for long.
+    std::function<void(const MintingStats&)> progress_callback;
+};
 
 class CCoinControl;
 class CWalletTx;
@@ -399,6 +420,19 @@ public:
 
     std::map<uint32_t, CTransactionRef> m_coinstakes;
 
+    //! The runs of timestamps that a previous minting attempt has already
+    //! hashed against every coin, without finding a kernel.
+    //!
+    //! A minting attempt covers a contiguous run of timestamps, newest first,
+    //! and hashes every coin against every timestamp in that run. Recording the
+    //! runs rather than the individual (coin, timestamp) pairs is what makes it
+    //! possible to remember an arbitrarily large amount of ground without the
+    //! memory growing with the number of coins.
+    //!
+    //! The runs are sorted by their oldest timestamp, do not overlap, and are
+    //! pruned to the timestamps that a block could still legally carry.
+    std::vector<std::pair<int64_t, int64_t>> m_tried_timestamp_ranges GUARDED_BY(cs_wallet);
+
     /** Set of Coins owned by this wallet that we won't try to spend from. A
      * Coin may be locked if it has already been used to fund a transaction
      * that hasn't confirmed yet. We wouldn't consider the Coin spent already,
@@ -459,9 +493,6 @@ public:
 
     //! Holds a timestamp at which point the wallet is scheduled (externally) to be relocked. Caller must arrange for actual relocking to occur via Lock().
     int64_t nRelockTime GUARDED_BY(cs_wallet){0};
-
-    //! Whether this wallet is unlocked in mint-only mode.
-    bool m_mint_only_unlocked GUARDED_BY(cs_wallet){false};
 
     // Used to prevent concurrent calls to walletpassphrase RPC.
     Mutex m_unlock_mutex;
@@ -547,7 +578,28 @@ public:
      * @param[in] orderForm BIP 70 / BIP 21 order form details to be set on the transaction.
      */
     void CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm);
-    bool CreateCoinStake(ChainstateManager& chainman, const CWallet* pwallet, unsigned int nBits, int64_t nSearchInterval, CMutableTransaction &txNew, CTxDestination destination);
+    //! Search for a proof-of-stake kernel.
+    //!
+    //! The search enumerates every (coin, timestamp) pair that could produce a
+    //! kernel: every coin that the wallet can stake, paired with every timestamp
+    //! that the block carrying the coinstake could legally carry, which is any
+    //! timestamp later than the median time past of the tip and no later than
+    //! the time at which the search started. Each pair is hashed exactly once,
+    //! so the search finishes as soon as that space has been covered instead of
+    //! re-hashing it until search_duration elapses. A zero search_duration means
+    //! no deadline, which is what the block assembler wants.
+    //!
+    //! The search is spread over the given number of threads. Every thread is
+    //! given a disjoint run of timestamps, so that the threads never compute the
+    //! very same kernel hashes. The first thread runs on the calling thread, so
+    //! that a caller which wants to keep one of its own threads free does not
+    //! have to spawn one just to wait for the search to finish.
+    //!
+    //! The timestamps that a previous attempt has already hashed against every
+    //! coin are left out, so that no kernel hash is ever computed twice across
+    //! attempts. The ground that this attempt covers is recorded for the next
+    //! one.
+    bool CreateCoinStake(ChainstateManager& chainman, const CWallet* pwallet, unsigned int nBits, CMutableTransaction &txNew, CTxDestination destination, MintingStats* stats = nullptr, std::chrono::milliseconds search_duration = std::chrono::milliseconds{0}, unsigned int num_threads = 1);
 
     /** Pass this transaction to node for mempool insertion and relay to peers if flag set to true */
     bool SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, std::string& err_string, bool relay) const

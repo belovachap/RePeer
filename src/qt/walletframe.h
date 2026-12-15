@@ -69,6 +69,8 @@ public Q_SLOTS:
     void gotoOverviewPage();
     /** Switch to minting page */
     void gotoMintingPage();
+    /** Switch to mining page */
+    void gotoMiningPage();
     /** Switch to history (transactions) page */
     void gotoHistoryPage();
     /** Switch to receive coins page */
@@ -78,10 +80,8 @@ public Q_SLOTS:
 
     /** Encrypt the wallet */
     void encryptWallet();
-    /** Decrypt wallet for minting only */
-    void decryptForMinting(bool status);
-    /** Decrypt wallet completely */
-    void decryptCompletely(bool status);
+    /** Decrypt wallet */
+    void decryptWallet(bool status);
     /** Backup the wallet */
     void backupWallet();
     /** Change encrypted wallet passphrase */

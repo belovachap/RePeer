@@ -45,13 +45,15 @@
 #include <wallet/receive.h>
 #include <wallet/spend.h>
 #include <wallet/fees.h>
-#include <node/miner.h>
 
 #include <univalue.h>
 
 #include <algorithm>
 #include <assert.h>
+#include <chrono>
+#include <iostream>
 #include <optional>
+#include <thread>
 
 #include <boost/foreach.hpp>
 
@@ -148,14 +150,6 @@ bool AddWallet(WalletContext& context, const std::shared_ptr<CWallet>& wallet)
     wallet->ConnectScriptPubKeyManNotifiers();
     wallet->NotifyCanGetAddressesChanged();
 
-    // Start staking thread for this wallet
-    if (wallet->HaveChain()) {
-        node::NodeContext* node = wallet->chain().context();
-        if (node) {
-            node::StartMintStake(*node, wallet);
-        }
-    }
-
     return true;
 }
 
@@ -165,10 +159,6 @@ bool RemoveWallet(WalletContext& context, const std::shared_ptr<CWallet>& wallet
 
     interfaces::Chain& chain = wallet->chain();
     std::string name = wallet->GetName();
-
-    // Signal the staking thread to stop and join it
-    wallet->m_should_stop_minting = true;
-    node::StopMintStake(name);
 
     // Unregister with the validation interface which also drops shared pointers.
     wallet->m_chain_notifications_handler.reset();
@@ -2772,7 +2762,6 @@ bool CWallet::Lock()
             memory_cleanse(vMasterKey.data(), vMasterKey.size() * sizeof(decltype(vMasterKey)::value_type));
             vMasterKey.clear();
         }
-        m_mint_only_unlocked = false;
     }
 
     NotifyStatusChanged(this);
@@ -2927,23 +2916,53 @@ double SecurityToOptimalFraction(double security, bool isTestnet) {
 
 // peercoin: create coin stake transaction
 typedef std::vector<unsigned char> valtype;
-bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwallet, unsigned int nBits, int64_t nSearchInterval, CMutableTransaction& txNew, CTxDestination destination)
+bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwallet, unsigned int nBits, CMutableTransaction& txNew, CTxDestination destination, MintingStats* stats, std::chrono::milliseconds search_duration, unsigned int num_threads)
 {
     bool bDebug = (gArgs.GetBoolArg("-debug", false) && gArgs.GetBoolArg("-printcoinstake", false));
+
+    // Throttle progress notifications so that a listener (e.g. the GUI) is not
+    // flooded with updates while the kernel search runs.
+    constexpr std::chrono::milliseconds MINT_PROGRESS_INTERVAL{100};
+
+    if (stats) {
+        stats->target_difficulty = GetDifficultyFromCompact(nBits);
+        if (stats->progress_callback) stats->progress_callback(*stats);
+    }
+
+    // The earliest timestamp that a block carrying a coinstake could legally
+    // carry. It has to be later than the median time past of the tip, and it
+    // also has to be no earlier than MAX_FUTURE_BLOCK_TIME before the tip's own
+    // timestamp, because the block that carries the coinstake is stamped with
+    // the coinstake's timestamp and may not be older than that. A pre-signed
+    // coinstake that is older than that can never be mined, so it is dropped
+    // rather than used.
+    int64_t first_timestamp{0};
+    {
+        LOCK(cs_main);
+        const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+        if (!tip) return false;
+        first_timestamp = std::max(
+            tip->GetMedianTimePast() + 1,
+            tip->GetBlockTime() - (IsProtocolV09(tip->GetBlockTime()) ? MAX_FUTURE_BLOCK_TIME : MAX_FUTURE_BLOCK_TIME_PREV9));
+    }
+    std::cout << "[mint] CreateCoinStake: nBits=" << strprintf("%08x", nBits)
+              << " earliest timestamp=" << first_timestamp
+              << " coinstake.nTime as passed in=" << txNew.nTime
+              << std::endl;
 
     // if there are pre signed coinstakes, we'll use them for minting
     if (m_coinstakes.size()) {
         uint32_t nTime = GetTime();
         if (bDebug)
-            LogPrintf("there are imported coinstakes, time is %d, nSearchInterval %d\n", nTime, nSearchInterval);
+            LogPrintf("there are imported coinstakes, time is %d, earliest timestamp is %d\n", nTime, first_timestamp);
         // Collect keys to erase to avoid invalidating iterators during iteration
         std::vector<uint32_t> keys_to_erase;
         for (const auto& [timestamp, txn] : m_coinstakes) {
             // check timestamp
             if (nTime > timestamp) {
-                if (nTime - nSearchInterval <= timestamp) {
+                if (timestamp >= first_timestamp) {
                     if (bDebug)
-                        LogPrintf("timestamp within nSearchInterval, using coinstake\n");
+                        LogPrintf("timestamp within the searchable window, using coinstake\n");
                     CMutableTransaction presigned(*txn);
                     txNew = presigned;
                     // Erase stale entries before returning
@@ -2968,158 +2987,550 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
         return error("CreateCoinStake : transaction index unavailable");
     const Consensus::Params& params = Params().GetConsensus();
 
-    LOCK2(cs_main, pwallet->cs_wallet);
-    txNew.vin.clear();
-    txNew.vout.clear();
-    // Mark coin stake transaction
-    CScript scriptEmpty;
-    scriptEmpty.clear();
-    txNew.vout.push_back(CTxOut(0, scriptEmpty));
+    // The coins that the kernel search considers. They are copied out of the
+    // coin selection result into a vector, because the search threads are each
+    // given a slice of them, and a set cannot be indexed. The copy also keeps
+    // the coins alive, and out of the scope in which they were selected.
+    std::vector<std::shared_ptr<COutput>> input_set;
+    CAmount nAllowedBalance{0};
     std::vector<CTransactionRef> vwtxPrev;
-    CCoinControl temp;
-    FastRandomContext rng_fast;
-    CoinSelectionParams coin_selection_params{rng_fast};
-    coin_selection_params.m_subtract_fee_outputs = true;
-    coin_selection_params.m_coinstake = true;
-
-    wallet::CoinsResult availableCoins = AvailableCoins(*pwallet, &temp);
-
-    // Choose coins to use
-    CAmount nAllowedBalance = availableCoins.GetTotalAmount();
-    std::optional<CAmount> nReserveBalance = ParseMoney(gArgs.GetArg("-reservebalance", ""));
-    if (gArgs.IsArgSet("-reservebalance") && !nReserveBalance)
-        return error("CreateCoinStake : invalid reserve balance amount");
-    if (nAllowedBalance <= nReserveBalance)
-        return false;
-
-    if (nReserveBalance) nAllowedBalance -= nReserveBalance.value();
-
-    if (nAllowedBalance < MIN_TXOUT_AMOUNT)
-        return false;
-
-    util::Result<SelectionResult> result = SelectCoins(*pwallet, availableCoins, /*pre_set_inputs=*/ {}, nAllowedBalance, temp, coin_selection_params);
-
-    if (!result)
-        return false;
-
-    CAmount nCredit = 0;
+    CAmount nCredit{0};
     CScript scriptPubKeyKernel;
     CScript scriptPubKeyOut;
-    bool bMinterKey = false;
+    bool bMinterKey{false};
 
-    for (const auto& pcoin : result->GetInputSet())
     {
+        LOCK2(cs_main, pwallet->cs_wallet);
+        txNew.vin.clear();
+        txNew.vout.clear();
+        // Mark coin stake transaction
+        CScript scriptEmpty;
+        scriptEmpty.clear();
+        txNew.vout.push_back(CTxOut(0, scriptEmpty));
+
+        CCoinControl temp;
+        FastRandomContext rng_fast;
+        CoinSelectionParams coin_selection_params{rng_fast};
+        coin_selection_params.m_subtract_fee_outputs = true;
+        coin_selection_params.m_coinstake = true;
+
+        wallet::CoinsResult availableCoins = AvailableCoins(*pwallet, &temp);
+
+        // Choose coins to use
+        nAllowedBalance = availableCoins.GetTotalAmount();
+        std::optional<CAmount> nReserveBalance = ParseMoney(gArgs.GetArg("-reservebalance", ""));
+        if (gArgs.IsArgSet("-reservebalance") && !nReserveBalance)
+            return error("CreateCoinStake : invalid reserve balance amount");
+        if (nAllowedBalance <= nReserveBalance)
+            return false;
+
+        if (nReserveBalance) nAllowedBalance -= nReserveBalance.value();
+
+        if (nAllowedBalance < MIN_TXOUT_AMOUNT)
+            return false;
+
+        const util::Result<SelectionResult> result{SelectCoins(*pwallet, availableCoins, /*pre_set_inputs=*/ {}, nAllowedBalance, temp, coin_selection_params)};
+
+        if (!result) {
+            std::cout << "[mint] CreateCoinStake: coin selection failed, allowed balance="
+                      << FormatMoney(nAllowedBalance) << std::endl;
+            return false;
+        }
+
+        const auto& selected{result->GetInputSet()};
+        input_set.reserve(selected.size());
+        for (const auto& pcoin : selected) {
+            input_set.push_back(pcoin);
+        }
+    }
+
+    // The candidate space of a kernel search is every pair of an eligible coin
+    // and a timestamp that the block carrying the coinstake could legally carry:
+    // later than the median time past of the tip, and no later than the time at
+    // which the search started. Enumerating that space once, up front, and
+    // handing each thread a disjoint slice of it means that every hash that is
+    // computed is a distinct candidate, and that the search finishes as soon as
+    // the space has been covered instead of re-hashing it until the deadline.
+    //
+    // The timestamps are ordered newest first, because a newer timestamp gives
+    // the coin more age, which both raises the kernel hash target and raises the
+    // reward, so the candidates most likely to succeed are the ones tried first.
+
+    CBlockIndex* tip{nullptr};
+    int64_t last_timestamp{0};
+    {
+        LOCK(cs_main);
+        tip = chainman.ActiveChain().Tip();
+        if (!tip) return false;
+        last_timestamp = txNew.nTime;
+    }
+    std::cout << "[mint] CreateCoinStake: tip=" << tip->GetBlockHash().ToString()
+              << " tip time=" << tip->GetBlockTime()
+              << " tip mtp=" << tip->GetMedianTimePast()
+              << " latest timestamp=" << last_timestamp
+              << std::endl;
+    if (last_timestamp < first_timestamp) {
+        std::cout << "[mint] CreateCoinStake: nothing to search, the latest timestamp is older than the earliest one"
+                  << std::endl;
+        return false;
+    }
+
+    // The timestamps that this attempt is going to try, newest first, with the
+    // ones that a previous attempt has already hashed against every coin left
+    // out. Every timestamp that is left is therefore one that has never been
+    // hashed against any coin, so no kernel hash is computed twice.
+    std::vector<int64_t> timestamps;
+    {
+        LOCK(pwallet->cs_wallet);
+
+        // Forget the runs that no block could carry any more, so that the memory
+        // used to remember the ground already covered stays bounded, and does not
+        // accumulate timestamps that have fallen out of the legal range.
+        m_tried_timestamp_ranges.erase(
+            std::remove_if(m_tried_timestamp_ranges.begin(), m_tried_timestamp_ranges.end(),
+                           [first_timestamp](const std::pair<int64_t, int64_t>& range) {
+                               return range.second < first_timestamp;
+                           }),
+            m_tried_timestamp_ranges.end());
+
+        timestamps.reserve(static_cast<size_t>(last_timestamp - first_timestamp + 1));
+        for (int64_t timestamp{last_timestamp}; timestamp >= first_timestamp; --timestamp) {
+            // The runs are sorted by their oldest timestamp and do not overlap,
+            // so the only run that could contain this timestamp is the last one
+            // that starts at or before it.
+            auto tried{std::upper_bound(m_tried_timestamp_ranges.begin(), m_tried_timestamp_ranges.end(),
+                                        timestamp,
+                                        [](int64_t value, const std::pair<int64_t, int64_t>& range) {
+                                            return value < range.first;
+                                        })};
+            if (tried != m_tried_timestamp_ranges.begin()) --tried;
+            if (tried == m_tried_timestamp_ranges.end() ||
+                timestamp < tried->first || timestamp > tried->second) {
+                timestamps.push_back(timestamp);
+            }
+        }
+    }
+    if (timestamps.empty()) {
+        if (bDebug)
+            LogPrintf("CreateCoinStake : every timestamp that a block could still carry has already been tried\n");
+        std::cout << "[mint] CreateCoinStake: every timestamp that a block could still carry has already been tried"
+                  << std::endl;
+        return false;
+    }
+
+    std::cout << "[mint] CreateCoinStake: searching " << timestamps.size()
+              << " timestamps, newest=" << timestamps.front()
+              << ", oldest=" << timestamps.back() << std::endl;
+
+    const size_t num_timestamps{timestamps.size()};
+
+    // Load everything that hashing against each coin needs, once, before the
+    // search starts. Doing it here rather than inside the search threads keeps
+    // the disk reads and the transaction index lookups out of the hot loop, and
+    // keeps several threads from racing to populate the same cache entries.
+    struct CoinCandidate {
+        COutPoint outpoint;
+        CTxOut txout;
+        CBlockHeader header;
+        CTransactionRef tx;
+        //! The offset of the kernel transaction within its block, which is what
+        //! the kernel hash commits to.
+        unsigned int tx_offset{0};
+        //! The time of the block that carries the coin.
+        int64_t block_time{0};
+    };
+    std::vector<CoinCandidate> candidates;
+    candidates.reserve(input_set.size());
+    for (const auto& pcoin : input_set) {
         CDiskTxPos postx;
-        if (!g_txindex->FindTxPosition(pcoin->outpoint.hash, postx))
-            continue;
+        if (!g_txindex->FindTxPosition(pcoin->outpoint.hash, postx)) continue;
 
         CBlockHeader header;
         CTransactionRef tx;
         if (!g_txindex->GetCachedTx(pcoin->outpoint.hash, postx, header, tx)) {
             try {
-                    // Read block header
-                    CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
-                    file >> header;
-                    fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
-                    file >> tx;
-                    g_txindex->CacheTx(pcoin->outpoint.hash, postx, header, tx);
-                } catch (std::exception &e) {
-                    return error("%s() : deserialize or I/O error in CreateCoinStake()", __PRETTY_FUNCTION__);
-                }
-        }
-
-        static int nMaxStakeSearchInterval = 60;
-        if (header.GetBlockTime() + params.nStakeMinAge > txNew.nTime - nMaxStakeSearchInterval)
-            continue; // only count coins meeting min age requirement
-
-        bool fKernelFound = false;
-        for (unsigned int n=0; n<std::min(nSearchInterval,(int64_t)nMaxStakeSearchInterval) && !fKernelFound; n++)
-        {
-            // Search backward in time from the given txNew timestamp
-            // Search nSearchInterval seconds back up to nMaxStakeSearchInterval
-            uint256 hashProofOfStake = uint256();
-            COutPoint prevoutStake = pcoin->outpoint;
-            if (CheckStakeKernelHash(nBits, chainman.ActiveChain().Tip(), header, postx.nTxOffset + CBlockHeader::NORMAL_SERIALIZE_SIZE, tx, prevoutStake, txNew.nTime - n, hashProofOfStake, false, chainman.ActiveChainstate()))
-            {
-                // Found a kernel
-                if (bDebug)
-                    LogPrintf("CreateCoinStake : kernel found\n");
-                std::vector<valtype> vSolutions;
-                TxoutType whichType;
-                scriptPubKeyKernel = pcoin->txout.scriptPubKey;
-                whichType = Solver(scriptPubKeyKernel, vSolutions);
-                if (bDebug)
-                    LogPrintf("CreateCoinStake : parsed kernel type=%s\n", GetTxnOutputType(whichType));
-                if (whichType != TxoutType::PUBKEY && whichType != TxoutType::PUBKEYHASH && whichType != TxoutType::WITNESS_V0_KEYHASH && whichType != TxoutType::WITNESS_V1_TAPROOT)
-                {
-                    if (bDebug)
-                        LogPrintf("CreateCoinStake : no support for kernel type=%s\n", GetTxnOutputType(whichType));
-                    break;  // only support pay to public key and pay to address and pay to witness keyhash
-                }
-                if (whichType == TxoutType::PUBKEYHASH || whichType == TxoutType::WITNESS_V0_KEYHASH) // pay to address type or witness keyhash
-                {
-                    // convert to pay to public key type
-                    std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyKernel);
-                    if (!provider) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get signing provider for output %s\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    CKeyID ckey = CKeyID(uint160(vSolutions[0]));
-                    CPubKey pkey;
-                    if (!provider.get()->GetPubKey(ckey, pkey)) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get key for output %s\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
-                }
-                else if (whichType == TxoutType::PUBKEY)
-                    scriptPubKeyOut = scriptPubKeyKernel;
-                else if (whichType == TxoutType::WITNESS_V1_TAPROOT) {
-                    std::vector<valtype> vSolutionsTmp;
-                    CScript scriptPubKeyTmp = GetScriptForDestination(destination);
-                    Solver(scriptPubKeyTmp, vSolutionsTmp);
-                    std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyTmp);
-                    if (!provider) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get signing provider for minter output\n");
-                        break;
-                    }
-                    CKeyID ckey = CKeyID(uint160(vSolutionsTmp[0]));
-                    CPubKey pkey;
-                    if (!provider.get()->GetPubKey(ckey, pkey)) {
-                        if (bDebug)
-                            LogPrintf("CreateCoinStake : failed to get key for minter output\n", pcoin->txout.ToString());
-                        break;
-                    }
-                    scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
-                    bMinterKey = true;
-                }
-
-                txNew.nTime -= n;
-                txNew.vin.push_back(CTxIn(pcoin->outpoint.hash, pcoin->outpoint.n));
-                nCredit += pcoin->txout.nValue;
-                vwtxPrev.push_back(tx);
-
-                if (bMinterKey) {
-                    // extra output for minter key
-                    txNew.vout.push_back(CTxOut(0, scriptPubKeyOut));
-                    // redefine scriptPubKeyOut to send output to input address
-                    scriptPubKeyOut = scriptPubKeyKernel;
-                }
-
-                if (bDebug)
-                    LogPrintf("CreateCoinStake : added kernel type=%s\n", GetTxnOutputType(whichType));
-                fKernelFound = true;
-                break;
+                CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
+                file >> header;
+                fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
+                file >> tx;
+                g_txindex->CacheTx(pcoin->outpoint.hash, postx, header, tx);
+            } catch (const std::exception& e) {
+                return error("%s() : deserialize or I/O error in CreateCoinStake()", __PRETTY_FUNCTION__);
             }
         }
-        if (fKernelFound)
-            break; // if kernel is found stop searching
+
+        candidates.push_back(CoinCandidate{pcoin->outpoint, pcoin->txout, header, std::move(tx),
+                                           static_cast<unsigned int>(postx.nTxOffset + CBlockHeader::NORMAL_SERIALIZE_SIZE),
+                                           header.GetBlockTime()});
     }
-    if (nCredit == 0 || nCredit > nAllowedBalance)
+    if (candidates.empty()) {
+        std::cout << "[mint] CreateCoinStake: no coin of the selection could be read back from the transaction index"
+                  << std::endl;
         return false;
+    }
+    std::cout << "[mint] CreateCoinStake: " << candidates.size() << " coins to stake with" << std::endl;
+
+    //! The stake modifier that one timestamp hashes with.
+    struct TimestampModifier {
+        uint64_t modifier{0};
+        //! Whether the modifier could be resolved. When it could not, the hash
+        //! falls back on resolving the modifier itself, as it used to.
+        bool resolved{false};
+    };
+
+    // The stake modifier that a kernel timestamp hashes with is a monotone step
+    // function of that timestamp: as the timestamp grows, the block whose
+    // modifier is used moves forward or stays where it is, and never moves back.
+    // Resolving it at both ends of the range therefore resolves it for the whole
+    // range whenever the two agree, which is the case for almost every range,
+    // because a new modifier is generated only once every few hours while the
+    // range is only minutes wide.
+    //
+    // Resolving a modifier walks back from the tip of the chain through
+    // thousands of block index entries, and it has to be done under cs_main.
+    // Resolving one for every single timestamp instead would make the search
+    // spend most of its time on that walk rather than on hashing.
+    std::vector<TimestampModifier> modifiers(num_timestamps);
+    {
+        LOCK(cs_main);
+        uint64_t modifier_first{0};
+        uint64_t modifier_last{0};
+        if (ResolveKernelStakeModifier(timestamps.front(), tip, modifier_first)
+            && ResolveKernelStakeModifier(timestamps.back(), tip, modifier_last)
+            && modifier_first == modifier_last) {
+            for (TimestampModifier& timestamp_modifier : modifiers) {
+                timestamp_modifier.modifier = modifier_first;
+                timestamp_modifier.resolved = true;
+            }
+        } else {
+            for (size_t i = 0; i < num_timestamps; ++i) {
+                TimestampModifier& timestamp_modifier{modifiers[i]};
+                timestamp_modifier.resolved = ResolveKernelStakeModifier(timestamps[i], tip, timestamp_modifier.modifier);
+            }
+        }
+    }
+
+    //! The statistics of a single search thread. They are merged into the shared
+    //! ones while the search runs, so that no thread writes to shared state
+    //! directly.
+    struct SearchThreadStats {
+        uint64_t attempts{0};
+        double max_difficulty{0};
+    };
+
+    //! The statistics of the whole search, and the kernel that was found. Both
+    //! are guarded by a mutex, because every search thread updates them.
+    struct SearchState {
+        Mutex mutex;
+        uint64_t attempts{0};
+        double max_difficulty{0};
+        bool found{false};
+        //! The index of the coin that produced the kernel.
+        size_t coin_index{0};
+        //! The timestamp that produced the kernel.
+        int64_t timestamp{0};
+        CTransactionRef tx_prev;
+        //! The runs of timestamps that each thread has hashed against every
+        //! coin, as (oldest, newest) pairs. They are recorded so that the next
+        //! attempt does not hash the same kernel hashes again.
+        std::vector<std::pair<int64_t, int64_t>> covered;
+    };
+    SearchState search_state;
+
+    const auto deadline{SteadyClock::now() + search_duration};
+
+    // The chainstate that the kernel hashes are computed against.
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+
+    // Merge the statistics of one thread into the shared ones, and notify the
+    // listener of the combined result. The listener is notified at most once
+    // per MINT_PROGRESS_INTERVAL per thread, so that it is not flooded with
+    // updates while the kernel hashes are being computed.
+    auto publish_progress = [&](SearchThreadStats& thread_stats, SteadyClock::time_point& last, bool force = false) {
+        if (!stats) return;
+        const auto now{SteadyClock::now()};
+        if (!force && now - last < MINT_PROGRESS_INTERVAL) return;
+        last = now;
+
+        MintingStats snapshot;
+        {
+            LOCK(search_state.mutex);
+            search_state.attempts += thread_stats.attempts;
+            thread_stats.attempts = 0;
+            search_state.max_difficulty = std::max(search_state.max_difficulty, thread_stats.max_difficulty);
+            thread_stats.max_difficulty = 0;
+            snapshot.attempts = search_state.attempts;
+            snapshot.max_difficulty = search_state.max_difficulty;
+        }
+        if (!stats->progress_callback) return;
+        snapshot.target_difficulty = stats->target_difficulty;
+        stats->progress_callback(snapshot);
+    };
+
+    // Search a disjoint slice of the candidate space. The slice is a contiguous
+    // run of timestamps, newest first, so that no two threads ever hash the same
+    // (coin, timestamp) pair.
+    auto search_slice = [&](size_t begin, size_t end) {
+        SearchThreadStats thread_stats;
+        auto last_progress{SteadyClock::now()};
+        //! The newest and the oldest timestamp that this thread has hashed
+        //! against every coin.
+        int64_t covered_newest{0};
+        int64_t covered_oldest{0};
+        bool kernel_found{false};
+
+        for (size_t i = begin; i < end; ++i) {
+            if (search_duration != std::chrono::milliseconds{0} && SteadyClock::now() >= deadline) break;
+            {
+                LOCK(search_state.mutex);
+                if (search_state.found) break;
+            }
+
+            const int64_t timestamp{timestamps[i]};
+            const TimestampModifier& modifier{modifiers[i]};
+
+            for (size_t c = 0; c < candidates.size(); ++c) {
+                const CoinCandidate& candidate{candidates[c]};
+
+                // A coin only counts once it is old enough for the timestamp
+                // being tried. Checking it here, rather than letting
+                // CheckStakeKernelHash() reject it, keeps that rejection out of
+                // the log.
+                if (candidate.block_time + params.nStakeMinAge > timestamp) continue;
+
+                uint256 hash_proof_of_stake;
+                COutPoint prevout_stake{candidate.outpoint};
+                double difficulty_achieved{0};
+                ++thread_stats.attempts;
+
+                // No lock is held here: the stake modifier was resolved above,
+                // so hashing only touches data that belongs to this thread.
+                const bool kernel_found_this_hash{CheckStakeKernelHash(nBits, tip, candidate.header, candidate.tx_offset, candidate.tx, prevout_stake, timestamp, hash_proof_of_stake, false, chainstate, stats ? &difficulty_achieved : nullptr, modifier.resolved ? &modifier.modifier : nullptr)};
+
+                if (difficulty_achieved > thread_stats.max_difficulty) thread_stats.max_difficulty = difficulty_achieved;
+                publish_progress(thread_stats, last_progress);
+
+                if (kernel_found_this_hash) {
+                    // Found a kernel
+                    if (bDebug)
+                        LogPrintf("CreateCoinStake : kernel found\n");
+                    // Remember which coin and which timestamp produced the
+                    // kernel. Working out the output script that pays it needs
+                    // the wallet lock, which the search threads do not hold, so
+                    // that is left to the calling thread.
+                    {
+                        LOCK(search_state.mutex);
+                        if (!search_state.found) {
+                            search_state.found = true;
+                            search_state.coin_index = c;
+                            search_state.timestamp = timestamp;
+                            search_state.tx_prev = candidate.tx;
+                        }
+                    }
+                    kernel_found = true;
+                    break;
+                }
+            }
+            if (kernel_found) break;
+
+            // Every coin has now been hashed against this timestamp.
+            //
+            // The timestamps are ordered newest first, so the first one that
+            // this thread hashes against is the newest one it covers, and the
+            // last one it hashes against is the oldest one it covers. Latching
+            // the newest end on every iteration instead would collapse the run
+            // to a single timestamp, and the ground covered by the rest of the
+            // run would be hashed again by the next attempt.
+            if (covered_newest == 0) covered_newest = timestamp;
+            covered_oldest = timestamp;
+        }
+
+        // Record the ground that this thread covered, so that the next attempt
+        // does not hash the same kernel hashes again. The timestamps are ordered
+        // newest first, so the run runs from the oldest timestamp that was
+        // hashed against every coin up to the newest one that was. The
+        // timestamp at which a kernel was found is left out, because only some
+        // of the coins were hashed against it before the search stopped.
+        if (covered_oldest != 0) {
+            assert(covered_oldest <= covered_newest);
+            LOCK(search_state.mutex);
+            search_state.covered.emplace_back(covered_oldest, covered_newest);
+        }
+
+        publish_progress(thread_stats, last_progress, /*force=*/true);
+        return kernel_found;
+    };
+
+    // Search with one thread per core, minus the one that is left free for the
+    // caller, and with at least one thread so that a single core processor still
+    // searches at all.
+    const unsigned int num_search_threads{std::max(1U, num_threads)};
+
+    std::vector<std::thread> search_threads;
+    search_threads.reserve(num_search_threads - 1);
+    for (unsigned int t = 1; t < num_search_threads; ++t) {
+        search_threads.emplace_back([&, t]() {
+            search_slice(t * num_timestamps / num_search_threads,
+                         (t + 1) * num_timestamps / num_search_threads);
+        });
+    }
+    search_slice(0, num_timestamps / num_search_threads);
+    for (std::thread& thread : search_threads) thread.join();
+
+    // Record the ground that this attempt covered, so that the next attempt
+    // does not hash the same kernel hashes again.
+    {
+        LOCK(pwallet->cs_wallet);
+        for (const auto& range : search_state.covered) {
+            // A range is stored as (oldest, newest). An inverted range would
+            // never match a timestamp during enumeration, so the ground it
+            // claims to cover would be silently ignored.
+            assert(range.first <= range.second);
+            m_tried_timestamp_ranges.push_back(range);
+        }
+
+        // Merge the runs that overlap or touch, so that remembering the same
+        // ground twice does not use twice the memory.
+        std::sort(m_tried_timestamp_ranges.begin(), m_tried_timestamp_ranges.end());
+        size_t merged{0};
+        for (size_t i = 1; i < m_tried_timestamp_ranges.size(); ++i) {
+            if (m_tried_timestamp_ranges[i].first <= m_tried_timestamp_ranges[merged].second + 1) {
+                m_tried_timestamp_ranges[merged].second = std::max(m_tried_timestamp_ranges[merged].second,
+                                                                   m_tried_timestamp_ranges[i].second);
+            } else {
+                m_tried_timestamp_ranges[++merged] = m_tried_timestamp_ranges[i];
+            }
+        }
+        if (!m_tried_timestamp_ranges.empty()) m_tried_timestamp_ranges.resize(merged + 1);
+
+        // Forget the oldest runs once there are too many, so that the memory
+        // used to remember the ground already covered stays bounded.
+        if (m_tried_timestamp_ranges.size() > MAX_TRIED_TIMESTAMP_RANGES) {
+            m_tried_timestamp_ranges.erase(m_tried_timestamp_ranges.begin(),
+                                           m_tried_timestamp_ranges.end() - MAX_TRIED_TIMESTAMP_RANGES);
+        }
+    }
+
+    if (bDebug) {
+        LogPrintf("CreateCoinStake : searched %zu coins over %zu timestamps (%zu candidates), skipped %zu already tried\n",
+                  candidates.size(), num_timestamps,
+                  candidates.size() * num_timestamps,
+                  static_cast<size_t>(last_timestamp - first_timestamp + 1) - num_timestamps);
+    }
+
+    // Publish the statistics of the whole search to the caller.
+    if (stats) {
+        MintingStats snapshot;
+        {
+            LOCK(search_state.mutex);
+            snapshot.attempts = search_state.attempts;
+            snapshot.max_difficulty = search_state.max_difficulty;
+        }
+        snapshot.target_difficulty = stats->target_difficulty;
+        stats->attempts = snapshot.attempts;
+        stats->max_difficulty = snapshot.max_difficulty;
+        if (stats->progress_callback) stats->progress_callback(snapshot);
+    }
+
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    if (search_state.found) {
+        const CoinCandidate& coin{candidates[search_state.coin_index]};
+        scriptPubKeyKernel = coin.txout.scriptPubKey;
+
+        std::vector<valtype> vSolutions;
+        TxoutType whichType;
+        whichType = Solver(scriptPubKeyKernel, vSolutions);
+        if (bDebug)
+            LogPrintf("CreateCoinStake : parsed kernel type=%s\n", GetTxnOutputType(whichType));
+        if (whichType != TxoutType::PUBKEY && whichType != TxoutType::PUBKEYHASH && whichType != TxoutType::WITNESS_V0_KEYHASH && whichType != TxoutType::WITNESS_V1_TAPROOT)
+        {
+            if (bDebug)
+                LogPrintf("CreateCoinStake : no support for kernel type=%s\n", GetTxnOutputType(whichType));
+            return false;  // only support pay to public key and pay to address and pay to witness keyhash
+        }
+        if (whichType == TxoutType::PUBKEYHASH || whichType == TxoutType::WITNESS_V0_KEYHASH) // pay to address type or witness keyhash
+        {
+            // convert to pay to public key type
+            std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyKernel);
+            if (!provider) {
+                if (bDebug)
+                    LogPrintf("CreateCoinStake : failed to get signing provider for output %s\n", coin.txout.ToString());
+                return false;
+            }
+            CKeyID ckey = CKeyID(uint160(vSolutions[0]));
+            CPubKey pkey;
+            if (!provider.get()->GetPubKey(ckey, pkey)) {
+                if (bDebug)
+                    LogPrintf("CreateCoinStake : failed to get key for output %s\n", coin.txout.ToString());
+                return false;
+            }
+            scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
+        }
+        else if (whichType == TxoutType::PUBKEY)
+            scriptPubKeyOut = scriptPubKeyKernel;
+        else if (whichType == TxoutType::WITNESS_V1_TAPROOT) {
+            // The minter key is looked up through the destination's script, so
+            // the caller has to supply a destination that the wallet can solve
+            // for. Without one there is no key to pay the minter output to.
+            if (std::get_if<CNoDestination>(&destination)) {
+                return error("%s() : no minter destination given for a taproot kernel", __PRETTY_FUNCTION__);
+            }
+
+            std::vector<valtype> vSolutionsTmp;
+            CScript scriptPubKeyTmp = GetScriptForDestination(destination);
+            Solver(scriptPubKeyTmp, vSolutionsTmp);
+            std::unique_ptr<SigningProvider> provider = pwallet->GetSolvingProvider(scriptPubKeyTmp);
+            if (!provider) {
+                if (bDebug)
+                    LogPrintf("CreateCoinStake : failed to get signing provider for minter output\n");
+                return false;
+            }
+            CKeyID ckey = CKeyID(uint160(vSolutionsTmp[0]));
+            CPubKey pkey;
+            if (!provider.get()->GetPubKey(ckey, pkey)) {
+                if (bDebug)
+                    LogPrintf("CreateCoinStake : failed to get key for minter output %s\n", coin.txout.ToString());
+                return false;
+            }
+            scriptPubKeyOut << ToByteVector(pkey) << OP_CHECKSIG;
+            bMinterKey = true;
+        }
+
+        txNew.nTime = search_state.timestamp;
+        txNew.vin.push_back(CTxIn(coin.outpoint.hash, coin.outpoint.n));
+        nCredit += coin.txout.nValue;
+        vwtxPrev.push_back(search_state.tx_prev);
+
+        if (bMinterKey) {
+            // extra output for minter key
+            txNew.vout.push_back(CTxOut(0, scriptPubKeyOut));
+            // redefine scriptPubKeyOut to send output to input address
+            scriptPubKeyOut = scriptPubKeyKernel;
+        }
+
+        if (bDebug)
+            LogPrintf("CreateCoinStake : added kernel type=%s\n", GetTxnOutputType(whichType));
+    }
+
+    if (!search_state.found)
+    {
+        // No kernel hash met the target anywhere in the candidate space. This is
+        // the normal outcome of an attempt that comes up empty, and it says
+        // nothing about the coin selection: the search simply did not find a
+        // kernel that a block could carry.
+        std::cout << "[mint] CreateCoinStake: no kernel found in the candidate space of "
+                  << candidates.size() << " coins and " << num_timestamps << " timestamps"
+                  << std::endl;
+        return false;
+    }
+
+    if (nCredit > nAllowedBalance)
+    {
+        std::cout << "[mint] CreateCoinStake: kernel credit exceeds the allowed balance, credit="
+                  << FormatMoney(nCredit) << " allowed balance=" << FormatMoney(nAllowedBalance) << std::endl;
+        return false;
+    }
 
     // rfc28 precalculation
     int maxMintingUtxos = gArgs.GetIntArg("-maxmintingutxos", MAX_MINTING_UTXOS);
@@ -3149,28 +3560,12 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
         // coinage and to prevent combining recently split utxos
         nCombineThreshold = nTargetOutputAmount / RECOMBINE_DIVISOR;
 
-    for (const auto& pcoin : result->GetInputSet())
+    for (const CoinCandidate& candidate : candidates)
     {
-        CDiskTxPos postx;
-        if (!g_txindex->FindTxPosition(pcoin->outpoint.hash, postx))
-            continue;
-
-        // Read block header
-        CAutoFile file(node::OpenBlockFile(postx, true), SER_DISK, CLIENT_VERSION);
-        CBlockHeader header;
-        CTransactionRef tx;
-        try {
-            file >> header;
-            fseek(file.Get(), postx.nTxOffset, SEEK_CUR);
-            file >> tx;
-        } catch (std::exception &e) {
-            return error("%s() : deserialize or I/O error in CreateCoinStake()", __PRETTY_FUNCTION__);
-        }
-
         // Attempt to add more inputs
         // Only add coins of the same key/address as kernel
-        if (((pcoin->txout.scriptPubKey == scriptPubKeyKernel || pcoin->txout.scriptPubKey == txNew.vout[1].scriptPubKey))
-            && (pcoin->outpoint.hash != txNew.vin[0].prevout.hash)
+        if (((candidate.txout.scriptPubKey == scriptPubKeyKernel || candidate.txout.scriptPubKey == txNew.vout[1].scriptPubKey))
+            && (candidate.outpoint.hash != txNew.vin[0].prevout.hash)
             && pwallet->m_combine_coins)
         {
             // Stop adding more inputs if already too many inputs and we are above target or have minter key to add
@@ -3180,15 +3575,15 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
             if ((txNew.vin.size() >= 8) && (nCredit < nTargetOutputAmount))
                 break;
             // Stop adding inputs if reached reserve limit
-            if (nCredit + pcoin->txout.nValue > nAllowedBalance)
+            if (nCredit + candidate.txout.nValue > nAllowedBalance)
                 break;
             // Do not add additional significant input
-            if (pcoin->txout.nValue > nCombineThreshold)
+            if (candidate.txout.nValue > nCombineThreshold)
                 continue;
 
-            txNew.vin.push_back(CTxIn(pcoin->outpoint.hash, pcoin->outpoint.n));
-            nCredit += pcoin->txout.nValue;
-            vwtxPrev.push_back(tx);
+            txNew.vin.push_back(CTxIn(candidate.outpoint.hash, candidate.outpoint.n));
+            nCredit += candidate.txout.nValue;
+            vwtxPrev.push_back(candidate.tx);
         }
     }
     // Calculate coin age reward
@@ -3292,6 +3687,11 @@ bool CWallet::CreateCoinStake(ChainstateManager& chainman, const CWallet* pwalle
     }
 
     // Successfully generated coinstake
+    std::cout << "[mint] CreateCoinStake: built coinstake " << txNew.GetHash().ToString()
+              << " nTime=" << txNew.nTime
+              << " vin=" << txNew.vin.size()
+              << " vout=" << txNew.vout.size()
+              << " credit=" << FormatMoney(nCredit) << std::endl;
     return true;
 }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Handle -->
+  <rect x="28.5" y="14" width="7" height="46" rx="3.5" fill="#c89b6a" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Grip at the bottom of the handle -->
+  <rect x="28.5" y="46" width="7" height="14" rx="3.5" fill="#8c8c8c" stroke="#3c3c3c" stroke-width="2"/>
+
+  <!-- Pick head: a crescent with a pointed tip on either end -->
+  <path d="M6 24 C14 12, 24 7, 32 7 C40 7, 50 12, 58 24 C50 20, 42 18, 32 18 C22 18, 14 20, 6 24 Z"
+        fill="#8c8c8c" stroke="#3c3c3c" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Collar that fixes the head to the handle -->
+  <rect x="26" y="16" width="12" height="7" rx="2" fill="#6e6e6e" stroke="#3c3c3c" stroke-width="2"/>
+</svg>

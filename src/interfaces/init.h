@@ -36,9 +36,6 @@ public:
     virtual void addWalletOptions(ArgsManager&) {}
     virtual bool walletParameterInteraction() { return true; }
     virtual void constructWallet(node::NodeContext&) {}
-    virtual void startMining(node::NodeContext&) {}
-    virtual void stopMining() {}
-    virtual void stopAllMinting() {}
 };
 
 //! Return implementation of Init interface for the node process. If the argv

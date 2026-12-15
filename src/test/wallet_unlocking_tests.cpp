@@ -7,7 +7,7 @@
 
 BOOST_FIXTURE_TEST_SUITE(wallet_unlocking_tests, TestingSetup)
 
-BOOST_AUTO_TEST_CASE(mint_only_unlock_is_per_wallet)
+BOOST_AUTO_TEST_CASE(unlock_is_per_wallet)
 {
     // Create two encrypted wallets
     WalletContext context;
@@ -36,33 +36,19 @@ BOOST_AUTO_TEST_CASE(mint_only_unlock_is_per_wallet)
     BOOST_REQUIRE(wallet_b->IsCrypted());
     BOOST_REQUIRE(wallet_b->IsLocked());
 
-    // Unlock wallet A in mint-only mode
+    // Unlock wallet A
     BOOST_REQUIRE(wallet_a->Unlock(passphrase));
-    {
-        LOCK(wallet_a->cs_wallet);
-        wallet_a->m_mint_only_unlocked = true;
-    }
-
-    // Assert wallet A is unlocked in mint-only mode
     BOOST_REQUIRE(!wallet_a->IsLocked());
-    {
-        LOCK(wallet_a->cs_wallet);
-        BOOST_REQUIRE(wallet_a->m_mint_only_unlocked);
-    }
 
-    // Assert wallet B is still locked and NOT mint-only unlocked
+    // Unlocking wallet A must not affect wallet B
     BOOST_REQUIRE(wallet_b->IsLocked());
-    {
-        LOCK(wallet_b->cs_wallet);
-        BOOST_REQUIRE(!wallet_b->m_mint_only_unlocked);
-    }
 
     // Clean up
     wallet_a->Lock();
     wallet_b->Lock();
 }
 
-BOOST_AUTO_TEST_CASE(lock_resets_mint_only_unlocked)
+BOOST_AUTO_TEST_CASE(lock_relocks_wallet)
 {
     WalletContext context;
     context.chain = m_node.chain.get();
@@ -82,28 +68,16 @@ BOOST_AUTO_TEST_CASE(lock_resets_mint_only_unlocked)
     BOOST_REQUIRE(wallet->IsCrypted());
     BOOST_REQUIRE(wallet->IsLocked());
 
-    // Unlock in mint-only mode
+    // Unlock
     BOOST_REQUIRE(wallet->Unlock(passphrase));
-    {
-        LOCK(wallet->cs_wallet);
-        wallet->m_mint_only_unlocked = true;
-    }
     BOOST_REQUIRE(!wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(wallet->m_mint_only_unlocked);
-    }
 
     // Lock the wallet
     BOOST_REQUIRE(wallet->Lock());
     BOOST_REQUIRE(wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(!wallet->m_mint_only_unlocked);
-    }
 }
 
-BOOST_AUTO_TEST_CASE(unencrypted_wallet_not_mint_only_unlocked)
+BOOST_AUTO_TEST_CASE(unencrypted_wallet_is_unlocked)
 {
     WalletContext context;
     context.chain = m_node.chain.get();
@@ -121,15 +95,9 @@ BOOST_AUTO_TEST_CASE(unencrypted_wallet_not_mint_only_unlocked)
     BOOST_REQUIRE(wallet != nullptr);
     BOOST_REQUIRE(!wallet->IsCrypted());
     BOOST_REQUIRE(!wallet->IsLocked());
-
-    // m_mint_only_unlocked should remain false for unencrypted wallets
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(!wallet->m_mint_only_unlocked);
-    }
 }
 
-BOOST_AUTO_TEST_CASE(mint_only_unlock_survives_relock_cycle)
+BOOST_AUTO_TEST_CASE(unlock_survives_relock_cycle)
 {
     WalletContext context;
     context.chain = m_node.chain.get();
@@ -147,50 +115,17 @@ BOOST_AUTO_TEST_CASE(mint_only_unlock_survives_relock_cycle)
     std::shared_ptr<CWallet> wallet = CreateWallet(context, "cycle_wallet", /*load_on_start=*/false, options, status, error, warnings);
     BOOST_REQUIRE(wallet != nullptr);
 
-    // Unlock in mint-only mode
+    // Unlock
     BOOST_REQUIRE(wallet->Unlock(passphrase));
-    {
-        LOCK(wallet->cs_wallet);
-        wallet->m_mint_only_unlocked = true;
-    }
     BOOST_REQUIRE(!wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(wallet->m_mint_only_unlocked);
-    }
 
     // Lock
     BOOST_REQUIRE(wallet->Lock());
     BOOST_REQUIRE(wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(!wallet->m_mint_only_unlocked);
-    }
 
-    // Unlock again in mint-only mode
+    // Unlock again
     BOOST_REQUIRE(wallet->Unlock(passphrase));
-    {
-        LOCK(wallet->cs_wallet);
-        wallet->m_mint_only_unlocked = true;
-    }
     BOOST_REQUIRE(!wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(wallet->m_mint_only_unlocked);
-    }
-
-    // Unlock again in full mode (not mint-only)
-    BOOST_REQUIRE(wallet->Lock());
-    BOOST_REQUIRE(wallet->Unlock(passphrase));
-    {
-        LOCK(wallet->cs_wallet);
-        wallet->m_mint_only_unlocked = false;
-    }
-    BOOST_REQUIRE(!wallet->IsLocked());
-    {
-        LOCK(wallet->cs_wallet);
-        BOOST_REQUIRE(!wallet->m_mint_only_unlocked);
-    }
 
     wallet->Lock();
 }
