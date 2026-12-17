@@ -312,7 +312,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/policy/packages.h
   src/policy/policy.cpp
   src/policy/policy.h
-  src/policy/rbf.h
   src/policy/settings.cpp
   src/policy/settings.h
 
@@ -382,7 +381,6 @@ set(REPEER-CORE_SOURCE_FILES
   src/util/moneystr.h
   src/util/overflow.h
   src/util/overloaded.h
-  src/util/rbf.h
   src/util/readwritefile.cpp
   src/util/readwritefile.h
   src/util/result.h

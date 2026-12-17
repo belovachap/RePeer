@@ -509,14 +509,6 @@ public:
         }
         return false;
     }
-/*
-    RBFTransactionState isRBFOptIn(const CTransaction& tx) override
-    {
-        if (!m_node.mempool) return IsRBFOptInEmptyMempool(tx);
-        LOCK(m_node.mempool->cs);
-        return IsRBFOptIn(tx, *m_node.mempool);
-    }
-*/
     bool isInMempool(const uint256& txid) override
     {
         if (!m_node.mempool) return false;
